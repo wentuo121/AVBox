@@ -35,8 +35,9 @@ CMS_KEY = 'wP5bvxoc3yv7FoBQENFZuAF0EUYr4LTy'
 # 服务商隔段时间就换 pid（3→5/6→7/8），不再写死编号：
 # 每次解析按 parsesId 1~12 依次轮询，请求成功且解出有效播放地址即视为可用源。
 PARSE_API = 'http://fys.lyyytv.cn/api/index?appid=10001&videoUrl='
-# 轮询范围：parsesId 1~12；单源短超时（秒），坏源快速跳过
-PARSE_IDS = tuple(range(1, 13))
+# 轮询范围：parsesId 1~25；单源短超时（秒），坏源快速跳过
+# 2026-11-29 复测：服务商又换了活口，网页线路 pid=13、4K直链 pid=16（1~12 全部 code=0）
+PARSE_IDS = tuple(range(1, 26))
 PARSE_TIMEOUT = 5
 HEADERS = {'User-Agent': 'okhttp/4.12.0'}
 # 解析请求/回源头：对齐 JS 的 PH，避免 gzip 花屏
