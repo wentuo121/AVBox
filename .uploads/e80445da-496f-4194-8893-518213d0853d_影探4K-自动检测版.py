@@ -23,21 +23,18 @@ KEY = 'yingtan4k'
 HOST = 'http://cms.lyyytv.cn'
 CMS_KEY = 'wP5bvxoc3yv7FoBQENFZuAF0EUYr4LTy'
 
-# 解析接口（fys.lyyytv.cn 放映室）
-# 2026-11 实测：老的 parsesId=3 记录已删除，接口直接 500
-# （ErrorException in Parses.php line 63: Trying to get property 'url' of non-object）。
-# 2026-11-26 复测：5/6 两条也死了（一律 {"code":0,"msg":"解析失败"}），
-# 全量扫描 pid1~12 后确认新的活口：
-#   7 = 网页线路（腾讯/爱奇艺/芒果/优酷/B站 等页面地址 → m3u8）
-#   8 = 4K 直链（ym4kjx.lyyytv.cn 下的 mp4/mkv，源站本体已 404，
-#       靠它换成联通云盘 tjdownload.pan.wo.cn / 天翼云 cloudcube.telecomjs.com 直链）
-# 4K 兄弟子域（hd4kjx/sd4kjx/mm4kjx/mv4kjx/vk4kjx）全部 403，直连无门。
-# 服务商隔段时间就换 pid（3→5/6→7/8），不再写死编号：
-# 每次解析按 parsesId 1~12 依次轮询，请求成功且解出有效播放地址即视为可用源。
-PARSE_API = 'http://fys.lyyytv.cn/api/index?appid=10001&videoUrl='
-# 轮询范围：parsesId 1~25；单源短超时（秒），坏源快速跳过
-# 2026-11-29 复测：服务商又换了活口，网页线路 pid=13、4K直链 pid=16（1~12 全部 code=0）
-PARSE_IDS = tuple(range(1, 26))
+# 解析接口域名列表：服务商隔段时间换域名，按序尝试
+# 2026-12-01 沙箱代理出口 IP 被 fys.lyyytv.cn WAF 封（返回"网站防火墙"HTML），
+# 但手机运营商 IP 段应该不受影响。加 fys1/fys2 等同站子域作备援。
+PARSE_APIS = (
+    'http://fys.lyyytv.cn/api/index?appid=10001&videoUrl=',
+    'http://fys1.lyyytv.cn/api/index?appid=10001&videoUrl=',
+    'http://fys2.lyyytv.cn/api/index?appid=10001&videoUrl=',
+    'http://jx.lyyytv.cn/api/index?appid=10001&videoUrl=',
+)
+# 轮询范围：parsesId 1~50；单源短超时（秒），坏源快速跳过
+# 服务商持续换 pid：3→5/6→7/8→13/16，每次跳得更远，范围要够大
+PARSE_IDS = tuple(range(1, 51))
 PARSE_TIMEOUT = 5
 HEADERS = {'User-Agent': 'okhttp/4.12.0'}
 # 解析请求/回源头：对齐 JS 的 PH，避免 gzip 花屏
@@ -68,6 +65,10 @@ _home_cache = {}
 _play_cache = {}
 # 上次可用的解析源编号：下次轮询优先先试，减少无效请求
 _last_good_pid = None
+# 上次可用的解析接口域名：下次轮询优先先试
+_last_good_api_idx = 0
+# 防火墙 HTML 标记（域名/IP 被 WAF 封时返回）
+_WAF_KEYWORDS = ('网站防火墙', '您的IP归属地不受信任', '网站安全防护', 'Cloudflare', 'Incident ID')
 
 
 def _cache_file_path():
@@ -310,47 +311,86 @@ def resolve_parse(body):
     return candidate
 
 
+def _is_waf_blocked(body):
+    """识别防火墙 HTML（不是有效 JSON）"""
+    if not body or not body.lstrip().startswith('<'):
+        return False
+    lower = body.lower()
+    return any(kw.lower() in lower for kw in _WAF_KEYWORDS)
+
+
 def parse_url(raw):
     """
     把原始地址拼到解析基址后请求，解出真实 URL。
-    不再固定 parsesId：按 1~12 依次轮询全部解析源（单源短超时 PARSE_TIMEOUT 秒），
-    请求成功且解出有效播放地址即视为可用源，找到后立即返回并写入 12 小时缓存；
-    全源失败时逐源记录失败原因并抛出明确异常。
+    多域名轮询 + 多 pid 轮询：
+      1) 先试上次成功的域名 + 上次成功的 pid（最快命中）
+      2) 域名按序切换，每个域名内 pid 1~50 轮询
+      3) 某域名返回防火墙 HTML → 立即跳过该域名剩余 pid，换下一个
+      4) 全域名全 pid 失败抛逐源原因异常
     """
     if not raw:
         return ''
-    global _last_good_pid
+    global _last_good_pid, _last_good_api_idx
     now = time.time()
     cached = _play_cache.get(raw)
     if cached and cached[0] > now and cached[1]:
         return cached[1]
-    target_base = '%s%s&parsesId=' % (PARSE_API, urllib.parse.quote(raw, safe="!'()*"))
-    order = list(PARSE_IDS)
-    # 上次可用的源优先先试，通常一次请求就命中
-    if _last_good_pid in order:
-        order.remove(_last_good_pid)
-        order.insert(0, _last_good_pid)
+
+    encoded = urllib.parse.quote(raw, safe="!'()*")
+
+    # 域名顺序：上次好的排最前
+    api_order = list(range(len(PARSE_APIS)))
+    if 0 <= _last_good_api_idx < len(PARSE_APIS):
+        api_order.remove(_last_good_api_idx)
+        api_order.insert(0, _last_good_api_idx)
+
+    # pid 顺序：上次好的排最前
+    pid_order = list(PARSE_IDS)
+    if _last_good_pid in pid_order:
+        pid_order.remove(_last_good_pid)
+        pid_order.insert(0, _last_good_pid)
+
     failures = []
-    for pid in order:
-        try:
-            rsp = requests.get('%s%d' % (target_base, pid), headers=PARSE_HEADERS, timeout=PARSE_TIMEOUT)
-            if rsp.status_code == 200 and rsp.text:
-                resolved = resolve_parse(rsp.text)
-                if resolved and resolved.startswith('http'):
-                    _last_good_pid = pid
-                    _play_cache[raw] = (now + PLAY_CACHE_TTL, resolved, pid)
-                    save_play_cache()
-                    print('影探4K：可用解析源 parsesId=%d（尝试 %d 个源%s）' % (
-                        pid, len(failures) + 1,
-                        ('，此前失败：' + '; '.join(failures)) if failures else ''))
-                    return resolved
-                failures.append('pid%d:响应无效(%s)' % (pid, text(rsp.text)[:80]))
-            else:
-                failures.append('pid%d:HTTP %s' % (pid, rsp.status_code))
-        except Exception as e:
-            failures.append('pid%d:%s: %s' % (pid, e.__class__.__name__, e))
-    print('影探4K：parsesId 1~12 全部不可用，逐源原因 → %s' % '; '.join(failures))
-    raise Exception('影探4K：全部解析源不可用（parsesId 1~12 已轮询）→ %s' % '; '.join(failures))
+    for api_idx in api_order:
+        api_base = PARSE_APIS[api_idx]
+        domain_label = api_base.split('/')[2]
+        waf_hit = False
+        for pid in pid_order:
+            try:
+                target = '%s%s&parsesId=%d' % (api_base, encoded, pid)
+                rsp = requests.get(target, headers=PARSE_HEADERS, timeout=PARSE_TIMEOUT)
+                body = rsp.text or ''
+                # 防火墙命中：这个域名整体被封，跳过剩余 pid
+                if _is_waf_blocked(body):
+                    waf_hit = True
+                    failures.append('%s:WAF防火墙拦截' % domain_label)
+                    break
+                if rsp.status_code == 200 and body:
+                    resolved = resolve_parse(body)
+                    if resolved and resolved.startswith('http'):
+                        _last_good_pid = pid
+                        _last_good_api_idx = api_idx
+                        _play_cache[raw] = (now + PLAY_CACHE_TTL, resolved, pid)
+                        save_play_cache()
+                        print('影探4K：可用解析源 %s pid=%d（尝试 %d 个域名+pid%s）' % (
+                            domain_label, pid, len(failures) + 1,
+                            ('，此前失败：' + '; '.join(failures)) if failures else ''))
+                        return resolved
+                    failures.append('%s pid%d:响应无效(%s)' % (domain_label, pid, text(body)[:80]))
+                else:
+                    failures.append('%s pid%d:HTTP %s' % (domain_label, pid, rsp.status_code))
+            except requests.exceptions.Timeout:
+                failures.append('%s pid%d:Timeout' % (domain_label, pid))
+            except requests.exceptions.ConnectionError:
+                failures.append('%s pid%d:ConnectionError(域名不可达)' % (domain_label, pid))
+                waf_hit = True
+                break
+            except Exception as e:
+                failures.append('%s pid%d:%s: %s' % (domain_label, pid, e.__class__.__name__, e))
+        # 这个域名 WAF 或不可达，换下一个；否则继续用同域名试下一个 pid（已在 pid_order 里）
+
+    print('影探4K：全部解析源不可用（%d 个域名 × pid 1~50）→ %s' % (len(PARSE_APIS), '; '.join(failures)))
+    raise Exception('影探4K：全部解析源不可用 → %s' % '; '.join(failures))
 
 
 def is_media_url(url):
