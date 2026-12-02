@@ -5770,7 +5770,8 @@ class Spider(_BaseSpider):
         return False
 
     def action(self, action):
-        return ""
+        """短剧协议 action 卡片入口。红果源暂无可交互动作，返回空对象即可。"""
+        return {"toast": "红果源暂无可交互操作"}
 
     def init(self, extend=""):
         # 可选热修复默认关闭；启用后只在启动及播放失败重试时检查。
@@ -5837,6 +5838,10 @@ class Spider(_BaseSpider):
             return {"list": _home_page_list()[:60]}
         except Exception:
             return {"list": []}
+
+    def homeVodContent(self):
+        """短剧协议 homeVod 兜底。home.list 为空时壳调这个拿推荐位。"""
+        return self.homeVideoContent()
 
     def _query(self, pg, q=None):
         try:
@@ -6233,6 +6238,199 @@ class Spider(_BaseSpider):
             "header": {"User-Agent": UA},
         }
 
+    # ============================================================
+    # 短剧协议新增方法（type=4 壳调用）
+    # ------------------------------------------------------------
+
+    def playContent(self, id, flag=None):
+        """短剧协议 play 方法。
+
+        参数:
+          id    — detail 里 episodes[].url 原文（'hg-episode-v1:<q>:<vid>'）
+          flag  — 线路标识（同 episodes[].flag，红果用清晰度 '1080'/'480'）
+
+        返回: {"url", "quality", "qualities", "danmaku", "header"}
+        """
+        token_q, vid = _split_episode_token(id)
+        q = token_q if token_q in _QUALITY_LINE_NAME_TO_Q else "1080"
+        if not _hg_valid_episode_id(vid):
+            return {
+                "error": "无效的集地址",
+            }
+        params = {
+            "vid": vid,
+            "q": q,
+            "did": self.devid or "",
+            "iid": self.install_id or "",
+        }
+        # ---- 构建当前清晰度的播放地址 ----
+        cur_url = ""
+        quality_label = q + "P"
+        header = {"User-Agent": UA}
+
+        if q == "360" and not _hg_app_episode_id(vid).isdigit():
+            direct = _hg_web_mp4_url(vid)
+            if direct:
+                cur_url = direct
+                header = {"User-Agent": MEDIA_UA}
+        if not cur_url:
+            port = _start_stream_server()
+            if port:
+                _prefetch_stream(vid, q, {
+                    _DID_KEY: params["did"], "install_id": params["iid"],
+                })
+                cur_url = "http://127.0.0.1:%d/hg.mp4?%s" % (port, urlencode(params))
+
+        if not cur_url:
+            return {"error": "未取得播放地址"}
+
+        # ---- 构建多清晰度 qualities 数组 ----
+        qualities = []
+        try:
+            port2 = _start_stream_server()
+            if port2:
+                for _q, _name in _HG_QUALITY_LINES:
+                    _p = {
+                        "vid": vid,
+                        "q": _q,
+                        "did": self.devid or "",
+                        "iid": self.install_id or "",
+                    }
+                    _url = "http://127.0.0.1:%d/hg.mp4?%s" % (port2, urlencode(_p))
+                    qualities.append({
+                        "name": _q + "P",
+                        "url": _url,
+                    })
+        except Exception:
+            pass
+
+        # ---- 弹幕 ----
+        port_dm = 0
+        danmaku_val = ""
+        try:
+            port_dm = _start_stream_server()
+        except Exception:
+            port_dm = 0
+        if port_dm:
+            try:
+                dm = self._danmaku_payload(port_dm, vid)
+                danmaku_val = (dm.get("danmaku") or "")
+            except Exception:
+                pass
+
+        return {
+            "url": cur_url,
+            "quality": quality_label,
+            "qualities": qualities,
+            "danmaku": danmaku_val,
+            "header": header,
+        }
+
+    def commentContent(self, args):
+        """短剧扩展：逐集评论。红果源暂不提供评论，返回空列表 + pageSize 让壳隐藏入口。
+
+        协议成功判据: 返回必须含 list 数组，并且含 hasMore/has_more/pageSize/
+        pageCount/pagecount/version 之一。
+        不满足 → 按未实现处理，10 分钟内不再请求。
+        """
+        # args 可能是 dict {'ids':[sid, ep_url], 'page':1} 或位置参数 (ids, pg)
+        return {
+            "list": [],
+            "page": 1,
+            "pageSize": 0,
+            "hasMore": False,
+            "total": 0,
+        }
+
+    def comment(self, args):
+        """与 commentContent 等价，壳按顺序尝试两个。"""
+        return self.commentContent(args)
+
+    def danmaku(self, args):
+        """短剧扩展：逐集弹幕 XML。
+
+        参数 args 可能是:
+          dict 形式: {'ids': [sid, ep_url], 'id': sid, 'url': ep_url}
+          或 JAR 调用: (vid, sid)
+        返回 XML 字符串或 {'danmaku': url}。
+        """
+        # 先从 dict 里取
+        ep_url = ""
+        sid = ""
+        if isinstance(args, dict):
+            ids = args.get("ids") or []
+            if isinstance(ids, (list, tuple)) and len(ids) >= 2:
+                sid = str(ids[0] or "")
+                ep_url = str(ids[1] or "")
+            elif isinstance(ids, str) and "," in ids:
+                parts = ids.split(",", 1)
+                sid = parts[0]
+                ep_url = parts[1]
+            sid = sid or str(args.get("id") or "")
+            ep_url = ep_url or str(args.get("url") or args.get("ids", "") or "")
+        elif isinstance(args, (list, tuple)) and len(args) >= 2:
+            # JAR callExtension 形态
+            sid = str(args[0] or "")
+            ep_url = str(args[1] or "")
+
+        token_q, vid = _split_episode_token(ep_url or sid)
+        if not _hg_valid_episode_id(vid):
+            return ""
+        try:
+            port = _start_stream_server()
+        except Exception:
+            port = 0
+        if not port:
+            return ""
+        dm = self._danmaku_payload(port, vid)
+        # 如果弹幕服务还没拿到数据，内部会返回空 dict
+        return dm.get("danmaku", "")
+
+    def danmu(self, args):
+        danmaku_val = self.danmaku(args)
+        return danmaku_val
+
+    def dramaInfo(self, args):
+        """短剧扩展：详情补全。vod_detail.lazy=false，直接返回完整快照。"""
+        # 从 args 拿 id/series_id，然后走 detailContent 拿快照
+        sid = ""
+        if isinstance(args, dict):
+            sid = str(args.get("id") or args.get("series_id") or "")
+        elif isinstance(args, (list, tuple)) and args:
+            sid = str(args[0] or "")
+        sid = sid.replace("hg-series-v1:", "")
+        if not sid:
+            return {"error": "缺少影片ID"}
+        detail = self.detailContent([sid])
+        lst = detail.get("list") or []
+        if not lst:
+            return {"error": "未找到影片"}
+        item = lst[0]
+        # 直接返回 vod_detail 快照对象
+        return item.get("vod_detail") or {}
+
+    def dramaReview(self, args):
+        """短剧扩展：剧评列表。红果暂不提供，返回空。"""
+        return {
+            "list": [],
+            "cursor": "",
+            "has_more": False,
+            "total": 0,
+        }
+
+    def dramaActor(self, args):
+        """短剧扩展：影人资料与参演作品。红果暂不提供，返回空。"""
+        sid = ""
+        if isinstance(args, dict):
+            sid = str(args.get("actor_id") or args.get("celebrity_id") or args.get("id") or "")
+        elif isinstance(args, (list, tuple)) and args:
+            sid = str(args[0] or "")
+        return {
+            "name": "",
+            "avatar": "",
+            "intro": "",
+            "works": [],
+        }
 
     def proxy(self, param):
         """部分壳调用 proxy 而不是 localProxy。"""
