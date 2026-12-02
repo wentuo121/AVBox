@@ -428,7 +428,7 @@ widget FilterOption = GestureDetector(
     },
     borderColor: switch args.item.selected {
       true: 0x38FFFFFF,
-      false: 0x0FFFFFFF,
+      false: 0x00FFFFFF,
     },
     child: Container(
       height: 26.0,
@@ -456,7 +456,7 @@ widget FilterLabel = PeekGlass(
   blur: 14.0,
   radius: 14.0,
   tintColor: 0x10FFFFFF,
-  borderColor: 0x0FFFFFFF,
+  borderColor: 0x00FFFFFF,
   child: Container(
     height: 28.0,
     padding: [ 10.0, 0.0 ],
@@ -515,8 +515,8 @@ widget CategoryHeader = Container(
         child: PeekGlass(
           blur: 18.0,
           radius: 24.0,
-          tintColor: 0x0FFFFFFF,
-          borderColor: 0x0FFFFFFF,
+          tintColor: 0x00FFFFFF,
+          borderColor: 0x00FFFFFF,
           child: Container(
             padding: [ 8.0, 0.0 ],
             child: ListView(
@@ -541,8 +541,8 @@ widget CategoryHeader = Container(
           child: PeekGlass(
             blur: 20.0,
             radius: 20.0,
-            tintColor: 0x0FFFFFFF,
-            borderColor: 0x0FFFFFFF,
+            tintColor: 0x00FFFFFF,
+            borderColor: 0x00FFFFFF,
             child: Container(
               height: switch data.home.gridColumns {
                 3: data.home.immersiveFilterPanelHeight,
@@ -868,7 +868,7 @@ widget PosterCard = GestureDetector(
     decoration: {
       type: "box",
       borderRadius: [ { x: 22.0 } ],
-      color: 0x0FFFFFFF,
+      color: 0x00FFFFFF,
       boxShadow: [
         { color: 0x2A000000, blurRadius: 20.0, offset: { x: 0.0, y: 8.0 } },
       ],
@@ -1029,8 +1029,8 @@ widget ListCard = GestureDetector(
     child: PeekGlass(
       blur: 18.0,
       radius: 24.0,
-      tintColor: 0x0FFFFFFF,
-      borderColor: 0x0FFFFFFF,
+      tintColor: 0x00FFFFFF,
+      borderColor: 0x00FFFFFF,
       child: Container(
         padding: [ 12.0 ],
         child: Row(
@@ -1094,7 +1094,7 @@ widget ListCard = GestureDetector(
       ),
     ),
   ),
-);
+));
 
 widget CompactCard = GestureDetector(
   onTap: event "openItem" { index: args.item.index },
@@ -1110,8 +1110,8 @@ widget CompactCard = GestureDetector(
     child: PeekGlass(
       blur: 16.0,
       radius: 22.0,
-      tintColor: 0x0FFFFFFF,
-      borderColor: 0x0FFFFFFF,
+      tintColor: 0x00FFFFFF,
+      borderColor: 0x00FFFFFF,
       child: Container(
         padding: [ 10.0 ],
         child: Row(
@@ -1166,7 +1166,7 @@ widget CompactCard = GestureDetector(
       ),
     ),
   ),
-);
+));
 
 widget TextCard = GestureDetector(
   onTap: event "openItem" { index: args.item.index },
@@ -1182,8 +1182,8 @@ widget TextCard = GestureDetector(
     child: PeekGlass(
       blur: 16.0,
       radius: 22.0,
-      tintColor: 0x0FFFFFFF,
-      borderColor: 0x0FFFFFFF,
+      tintColor: 0x00FFFFFF,
+      borderColor: 0x00FFFFFF,
       child: Container(
         padding: [ 16.0, 10.0 ],
         child: Row(
@@ -1230,7 +1230,7 @@ widget TextCard = GestureDetector(
       ),
     ),
   ),
-);
+));
 
 widget WideCard = GestureDetector(
   onTap: event "openItem" { index: args.item.index },
@@ -1246,8 +1246,8 @@ widget WideCard = GestureDetector(
     child: PeekGlass(
       blur: 18.0,
       radius: 24.0,
-      tintColor: 0x0FFFFFFF,
-      borderColor: 0x0FFFFFFF,
+      tintColor: 0x00FFFFFF,
+      borderColor: 0x00FFFFFF,
       child: Container(
         padding: [ 8.0 ],
         child: ClipRRect(
@@ -1313,7 +1313,7 @@ widget WideCard = GestureDetector(
       ),
     ),
   ),
-);
+));
 
 widget ThemeItem = switch data.home.displayStyle {
   "banner": FeatureBanner(item: args.item),
