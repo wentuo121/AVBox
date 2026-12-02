@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>卡片底部 1/3 渐变阴影 · 效果预览</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:linear-gradient(135deg,#ffe4e1 0%,#fff0f5 40%,#f0f8ff 100%);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#2a1f2e;padding:40px 24px}
+  
+  h1{font-size:28px;font-weight:900;color:#5D4037;margin-bottom:6px}
+  .sub{color:#8a6b7a;font-size:14px;margin-bottom:32px}
+
+  .comparison{display:flex;gap:40px;flex-wrap:wrap;margin-bottom:40px}
+  .col{flex:1;min-width:280px}
+  .col h2{font-size:16px;font-weight:800;color:#5D4037;margin-bottom:16px;text-align:center}
+
+  /* 旧方案：boxShadow */
+  .old-card{width:180px;margin:0 auto;display:block}
+  .old-img{aspect-ratio:2/3;border-radius:18px;overflow:hidden;box-shadow:0 8px 20px rgba(0,0,0,.2)}
+  .old-img img{width:100%;height:100%;object-fit:cover;display:block}
+  .old-name{padding:8px 10px;color:#3a2d35;font-size:12px;font-weight:800;background:#fff;border-radius:0 0 14px 14px;margin-top:-4px}
+
+  /* 新方案：底部 1/3 渐变阴影 */
+  .new-card{width:180px;margin:0 auto;display:block}
+  .new-wrap{position:relative;padding:0 4px 10px}
+  .new-shadow{position:absolute;left:4px;right:4px;bottom:0;height:33.33%;border-radius:18px;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.22) 50%,transparent)}
+  .new-main{position:relative;z-index:1}
+  .new-img{aspect-ratio:2/3;border-radius:18px;overflow:hidden}
+  .new-img img{width:100%;height:100%;object-fit:cover;display:block}
+  .new-name{padding:8px 10px;color:#3a2d35;font-size:12px;font-weight:800;background:#fff;border-radius:0 0 14px 14px;margin-top:-4px;position:relative;z-index:1}
+
+  /* 效果示意 */
+  .demo{display:flex;gap:32px;justify-content:center;flex-wrap:wrap;margin-top:40px}
+  .demo-item{text-align:center}
+  .demo-item .label{font-size:12px;color:#8a6b7a;margin-top:10px;font-weight:600}
+  
+  .poster-demo{width:140px;position:relative;padding:0 4px 10px}
+  .poster-demo .sh{position:absolute;left:4px;right:4px;bottom:0;height:33.33%;border-radius:16px;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.22) 50%,transparent)}
+  .poster-demo .main{position:relative;z-index:1;border-radius:16px;overflow:hidden}
+  .poster-demo img{width:100%;display:block;border-radius:16px}
+
+  .banner-demo{width:280px;position:relative;padding:0 6px 10px}
+  .banner-demo .sh{position:absolute;left:6px;right:6px;bottom:0;height:35%;border-radius:20px;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.18) 50%,transparent)}
+  .banner-demo .main{position:relative;z-index:1;border-radius:20px;overflow:hidden}
+  .banner-demo img{width:100%;display:block;border-radius:20px}
+  .banner-demo .info{position:absolute;left:16px;bottom:14px;right:16px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .banner-demo .info .nm{font-size:16px;font-weight:900}
+  .banner-demo .info .sb{font-size:10px;opacity:.85}
+
+  .list-demo{width:280px;position:relative;padding:0 4px 10px}
+  .list-demo .sh{position:absolute;left:4px;right:4px;bottom:0;height:33.33%;border-radius:20px;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.15) 50%,transparent)}
+  .list-demo .main{position:relative;z-index:1;background:rgba(255,255,255,.35);backdrop-filter:blur(18px);border-radius:20px;padding:10px;display:flex;gap:10px}
+  .list-demo .main .thumb{width:90px;height:58px;border-radius:12px;overflow:hidden;flex-shrink:0}
+  .list-demo .main .thumb img{width:100%;height:100%;object-fit:cover}
+  .list-demo .main .body{flex:1;color:#fff;min-width:0}
+  .list-demo .main .body .nm{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .list-demo .main .body .sb{font-size:10px;opacity:.85;margin-top:3px}
+
+  .zoom{margin-top:50px;padding:30px;background:rgba(255,255,255,.6);backdrop-filter:blur(12px);border-radius:24px;box-shadow:0 20px 50px rgba(0,0,0,.06)}
+  .zoom h3{color:#5D4037;font-size:18px;margin-bottom:20px;text-align:center}
+  .zoom-grid{display:flex;gap:20px;justify-content:center;align-items:flex-end}
+  .zoom-cell{text-align:center}
+  .zoom-cell svg{display:block;margin:0 auto}
+  .zoom-cell p{font-size:12px;color:#8a6b7a;margin-top:8px}
+
+  .arrow{display:inline-block;width:40px;height:2px;background:#5D4037;vertical-align:middle;margin:0 20px;position:relative}
+  .arrow::after{content:"";position:absolute;right:-2px;top:-4px;border:5px solid transparent;border-left-color:#5D4037}
+
+  code{background:rgba(255,228,237,.9);color:#5D4037;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600}
+
+  .legend{background:rgba(255,255,255,.7);backdrop-filter:blur(12px);padding:20px;border-radius:16px;margin-top:30px}
+  .legend h4{color:#5D4037;font-size:14px;margin-bottom:12px}
+  .legend ul{list-style:none;color:#4a3a44;font-size:13px;line-height:2}
+  .legend li::before{content:"✨ ";margin-right:4px}
+</style>
+</head>
+<body>
+
+<h1>卡片底部 1/3 渐变阴影</h1>
+<div class="sub">不是图片叠遮罩，是卡片整体下方的渐变投影效果</div>
+
+<div class="comparison">
+  <div class="col">
+    <h2>❌ 之前理解错了</h2>
+    <div class="old-card">
+      <div class="old-img">
+        <img src="https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=400">
+      </div>
+      <div class="old-name">图片上叠白遮 → 错的</div>
+    </div>
+  </div>
+  <div class="col">
+    <h2>✅ 现在这个才对</h2>
+    <div class="new-card">
+      <div class="new-wrap">
+        <div class="new-shadow"></div>
+        <div class="new-main">
+          <div class="new-img">
+            <img src="https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=400">
+          </div>
+        </div>
+      </div>
+      <div class="new-name" style="margin:0 auto;width:172px">卡片整体下方的渐变阴影</div>
+    </div>
+  </div>
+</div>
+
+<div class="demo">
+  <div class="demo-item">
+    <div class="poster-demo">
+      <div class="sh"></div>
+      <div class="main"><img src="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=400"></div>
+    </div>
+    <div class="label">PosterCard 竖版海报</div>
+  </div>
+  <div class="demo-item">
+    <div class="banner-demo">
+      <div class="sh"></div>
+      <div class="main">
+        <img src="https://images.unsplash.com/photo-1440404653325-ab127d49abc1?q=80&w=600" style="aspect-ratio:16/6;object-fit:cover">
+        <div class="info"><div class="nm">横幅大图</div><div class="sb">FeatureBanner</div></div>
+      </div>
+    </div>
+    <div class="label">FeatureBanner 横幅</div>
+  </div>
+  <div class="demo-item">
+    <div class="list-demo">
+      <div class="sh"></div>
+      <div class="main">
+        <div class="thumb"><img src="https://images.unsplash.com/photo-1536440136628-849c177e76a1?q=80&w=300"></div>
+        <div class="body">
+          <div class="nm">ListCard 列表卡片</div>
+          <div class="sb">2025 · 科幻 · 9.2 分</div>
+        </div>
+      </div>
+    </div>
+    <div class="label">ListCard 列表</div>
+  </div>
+</div>
+
+<div class="zoom">
+  <h3>渐变阴影效果放大</h3>
+  <div class="zoom-grid">
+    <div class="zoom-cell">
+      <svg width="120" height="180" viewBox="0 0 120 180">
+        <defs>
+          <linearGradient id="shadow1" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="rgba(0,0,0,0)"/>
+            <stop offset="50%" stop-color="rgba(0,0,0,.22)"/>
+            <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+          </linearGradient>
+          <clipPath id="card1"><rect x="10" y="5" width="100" height="160" rx="16"/></clipPath>
+        </defs>
+        <!-- 渐变阴影层（在卡片下方） -->
+        <rect x="14" y="130" width="92" height="50" rx="16" fill="url(#shadow1)"/>
+        <!-- 卡片主体 -->
+        <g clip-path="url(#card1)">
+          <rect x="10" y="5" width="100" height="160" fill="#5a4a54"/>
+          <rect x="10" y="5" width="100" height="160" fill="url(#gradBg)"/>
+        </g>
+        <rect x="10" y="5" width="100" height="160" rx="16" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1"/>
+        <!-- 标注 -->
+        <line x1="60" y1="130" x2="60" y2="180" stroke="#5D4037" stroke-dasharray="3,2"/>
+        <text x="65" y="145" fill="#5D4037" font-size="9" font-weight="700">33.33%</text>
+        <text x="65" y="158" fill="#5D4037" font-size="9" font-weight="700">渐变阴影</text>
+        <text x="65" y="171" fill="#5D4037" font-size="9" font-weight="700">区域</text>
+      </svg>
+      <p>效果：卡片下方有一层柔和的<br/>渐变色投影，从透明到深再到透明</p>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <h4>技术实现</h4>
+  <ul>
+    <li>在卡片主体外面包一层 <code>Stack</code>，底下放一个底部对齐的 <code>Container</code></li>
+    <li>这个 Container 的 <code>height: 33.33</code>（占父容器 1/3 高度），<code>alignment: bottomCenter</code></li>
+    <li>装饰用 <code>gradient: linear</code>，三个 stops 从透明 → 半透明黑 → 透明</li>
+    <li>卡片主体放在 <code>Stack</code> 上层，和阴影层错开 4-6px，形成悬浮感</li>
+    <li>PeekGrid 自带 <code>mainAxisSpacing: 12.0</code>，阴影不会被下一张卡片遮住</li>
+  </ul>
+</div>
+
+</body>
+</html>
