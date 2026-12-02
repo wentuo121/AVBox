@@ -6340,16 +6340,18 @@ class Spider(_BaseSpider):
         except Exception:
             pass
 
-        # ---- 弹幕：直接输出内联 XML（协议方式，不依赖本地 HTTP 服务器）----
-        danmaku_xml = ""
+        # ---- 弹幕：返回本机 HTTP 服务器 URL（壳只认 URL 形式）----
+        # 协议说 danmaku 可以是 URL 或内联 XML，老实现一直走 URL
+        # 壳的弹幕解析器只认 URL，所以这里统一返回 URL
+        danmaku_val = ""
         try:
             sid = _dm_series_of(vid) or ""
             if sid and _DM_ENABLED:
-                # 直接阻塞等 12 秒拉完缓存（第一次请求要签名+出网+处理，不能太短）
-                state = _dm_get(vid, sid, self.devid or "", self.install_id or "", wait=12.0)
-                items = state.get("items") or []
-                if items:
-                    danmaku_xml = _dm_to_xml(vid, items).decode("utf-8", errors="replace")
+                port = _start_stream_server()
+                if port:
+                    # urlencode 全局已 import（第 27 行）
+                    qp = urlencode({"vid": vid, "sid": sid, "did": self.devid or "", "iid": self.install_id or ""})
+                    danmaku_val = "http://127.0.0.1:%d/hg_dm?%s" % (port, qp)
         except Exception:
             pass
 
@@ -6357,7 +6359,7 @@ class Spider(_BaseSpider):
             "url": cur_url,
             "quality": quality_label,
             "qualities": qualities,
-            "danmaku": danmaku_xml,
+            "danmaku": danmaku_val,
             "header": header,
         }
 
@@ -6477,7 +6479,7 @@ class Spider(_BaseSpider):
         return self.commentContent(*args, **kwargs)
 
     def danmaku(self, *args, **kwargs):
-        """短剧扩展：逐集弹幕（返回内联 XML）。
+        """短剧扩展：逐集弹幕。
 
         兼容协议允许的所有参数形态:
           - danmaku({'ids': [...], 'id': sid, 'url': ep_url})
@@ -6485,6 +6487,9 @@ class Spider(_BaseSpider):
           - danmaku([SID, EP_URL])
           - danmaku(f'{SID},{EP_URL}')
           - danmaku(id=..., url=...)
+
+        返回值: 返回本机 HTTP 服务器的 XML 地址字符串。
+        壳优先取 playContent.danmaku（URL 形式），playContent 没带弹幕时才调这个。
         """
         _dict = self._normalize_danmaku_args(args, kwargs)
         ids_val = _dict.get("ids") or []
@@ -6512,12 +6517,16 @@ class Spider(_BaseSpider):
             sid = _dm_series_of(vid) or ""
         if not sid or not _DM_ENABLED:
             return ""
-        state = _dm_get(vid, sid, self.devid or "", self.install_id or "",
-                        wait=min(8.0, float(_DM_WAIT)))
-        items = state.get("items") or []
-        if not items:
-            return ""
-        return _dm_to_xml(vid, items).decode("utf-8", errors="replace")
+        # 返回 URL 形式（壳只认 URL）
+        try:
+            port = _start_stream_server()
+            if port:
+                from urllib.parse import urlencode
+                qp = urlencode({"vid": vid, "sid": sid, "did": self.devid or "", "iid": self.install_id or ""})
+                return "http://127.0.0.1:%d/hg_dm?%s" % (port, qp)
+        except Exception:
+            pass
+        return ""
 
     def danmu(self, *args, **kwargs):
         return self.danmaku(*args, **kwargs)
