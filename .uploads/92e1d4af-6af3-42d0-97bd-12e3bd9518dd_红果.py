@@ -5989,32 +5989,35 @@ class Spider(_BaseSpider):
         if not vids:
             content = (content + "\n\n[提示] 这一季在站点详情里没取到集数，换一季或稍后重试。").strip()
 
-        # --- 结构化线路（短剧协议 vod_play_sources）---
-        vod_play_sources = []
-        # 旧格式兜底（vod_play_from / vod_play_url）
+        # --- 线路构造（短剧协议）---
+        # 协议优先级: vod_flags(存在时整体替换) > vod_play_sources > vod_play_from/url
+        # vod_flags 需要 show(显示名) + flag(播放标识) + episodes(含 subtitle/desc/pic)
+        vod_play_sources = []  # 优先级1
         play_from = []
-        play_url = []
-        # vod_flags 选集增强（subtitle = 集名）
-        vod_flags_sources = []
+        play_url = []          # 优先级2（旧格式兜底）
+        vod_flags_sources = [] # 优先级3 — 壳会用这个替换上面两个
 
         for q, line_name in _HG_QUALITY_LINES:
             episodes = []
-            flag = q  # 线路标识即清晰度
+            flag = q
             for i, v in enumerate(vids):
-                episodes.append({
+                ep = {
                     "name": "第%d集" % (i + 1),
                     "url": "%s%s:%s" % (EPISODE_PREFIX, q, str(v)),
                     # 选集增强字段
                     "subtitle": "第%d集" % (i + 1),
-                })
+                }
+                episodes.append(ep)
             vod_play_sources.append({
                 "name": line_name,
                 "flag": flag,
                 "episodes": episodes,
             })
+            # vod_flags: show=显示名, flag=后端标识
             vod_flags_sources.append({
+                "show": line_name,
                 "flag": flag,
-                "episodes": episodes,  # 复用上面 dict，已有 subtitle
+                "episodes": episodes,
             })
             # 旧格式兜底
             eps_old = "#".join(
@@ -6024,10 +6027,7 @@ class Spider(_BaseSpider):
             play_from.append(line_name)
             play_url.append(eps_old)
 
-        # --- vod_detail 详情快照（短剧协议）---
-        # 红果官网 seriesDetail 真实字段:
-        #   celebrities[{nickname, avatar, sub_title, celebrity_id}]
-        #   record_number, tags[], series_episode_info{series_status}
+        # --- vod_detail 详情快照（短剧协议完整字段）---
         raw_tags = s.get("tags") or []
         tags_out = []
         for t in raw_tags:
@@ -6039,7 +6039,6 @@ class Spider(_BaseSpider):
                 tags_out.append({"text": txt})
 
         stats = []
-        status = ""
         sei = s.get("series_episode_info") or {}
         if isinstance(sei, dict):
             status = str(sei.get("series_status") or "")
@@ -6048,18 +6047,28 @@ class Spider(_BaseSpider):
         if len(vids):
             stats.append({"label": "集数", "value": str(len(vids))})
 
+        # badges: 完结/连载/付费等标识
+        badges = []
+        pay_type = str(s.get("pay_type") or "")
+        if pay_type == "1":
+            badges.append({"text": "付费", "intro": "付费内容"})
+        elif pay_type == "0" and content:
+            badges.append({"text": "免费"})
+
         vod_detail = {
             "title": detail_name or "",
             "cover": str(s.get("series_cover") or ""),
             "intro": content,
             "color": "#C8342B",
             "score": str(s.get("rating") or s.get("score") or ""),
+            "score_icon": "",
             "sub_titles": [t.get("text", "") for t in tags_out if t.get("text")][:3],
             "season": ("第%s季" % _hg_cn(_no)) if _no else "",
             "tags": tags_out,
+            "badges": badges,
             "stats": stats,
             "record": str(s.get("record_number") or ""),
-            # 影人列表 — 红果字段: celebrity_id, nickname, avatar, sub_title(角色)
+            # 影人 — 红果字段映射到协议字段
             "celebrities": [
                 {
                     "id": str(x.get("celebrity_id") or x.get("id") or i),
@@ -6072,6 +6081,8 @@ class Spider(_BaseSpider):
             ],
             "reviews": [],
             "review_count": 0,
+            "reviews_cursor": "",
+            "reviews_has_more": False,
             "lazy": False,
         }
 
@@ -6349,49 +6360,96 @@ class Spider(_BaseSpider):
             "header": header,
         }
 
-    def commentContent(self, args):
-        """短剧扩展：逐集评论。红果源暂不提供评论，返回空列表 + pageSize 让壳隐藏入口。
+    def commentContent(self, ids=None, pg=None, **kwargs):
+        """短剧扩展：逐集评论。
 
-        协议成功判据: 返回必须含 list 数组，并且含 hasMore/has_more/pageSize/
-        pageCount/pagecount/version 之一。
-        不满足 → 按未实现处理，10 分钟内不再请求。
+        Spider 接口多形态兼容:
+          - dict args: commentContent({'ids': [...], 'page': 1})
+          - 位置参数:  commentContent(ids_tuple_or_str, pg_int)
+          - HTTP 通道: commentContent(ids='sid,ep_url', pg='1')
+
+        协议成功判据: list 数组 + hasMore/pageSize/pageCount/version 之一。
         """
-        # args 可能是 dict {'ids':[sid, ep_url], 'page':1} 或位置参数 (ids, pg)
+        # 统一成一个 dict
+        args = {}
+        if isinstance(ids, dict):
+            args = ids
+        elif isinstance(ids, (list, tuple)):
+            args = {"ids": list(ids), "page": pg or 1}
+        elif isinstance(ids, str):
+            # HTTP 通道: ids='sid,ep_url'
+            ids_list = ids.split(",", 1)
+            args = {"ids": ids_list, "page": int(pg or 1)}
+        args.update(kwargs)
+
+        page = int(args.get("page") or args.get("pg") or 1)
         return {
             "list": [],
-            "page": 1,
+            "page": page,
             "pageSize": 0,
             "hasMore": False,
             "total": 0,
         }
 
-    def comment(self, args):
-        """与 commentContent 等价，壳按顺序尝试两个。"""
-        return self.commentContent(args)
+    def comment(self, ids=None, pg=None, **kwargs):
+        """与 commentContent 等价。"""
+        return self.commentContent(ids, pg, **kwargs)
 
-    def danmaku(self, args):
-        """短剧扩展：逐集弹幕 XML（协议方式，直接输出 XML 字符串）。"""
+    def danmaku(self, *args, **kwargs):
+        """短剧扩展：逐集弹幕 XML（协议方式，直接输出 XML 字符串）。
+
+        多形态兼容:
+          - dict: danmaku({'ids': [sid, ep_url], 'id': sid, 'url': ep_url})
+          - 位置参数: danmaku(sid, ep_url) 或 danmaku([sid, ep_url]) 或 danmaku('sid,ep_url')
+          - 单参数 list: danmaku([sid, ep_url])
+          - HTTP kwargs: danmaku(ids='sid,ep_url', id='sid', url='ep_url')
+        """
         ep_url = ""
         sid = ""
-        if isinstance(args, dict):
-            ids = args.get("ids") or []
-            if isinstance(ids, (list, tuple)) and len(ids) >= 2:
+        # 统一第一个位置参数
+        ids = args[0] if len(args) >= 1 else None
+        if len(args) >= 2:
+            # danmaku(sid, ep_url) — 两个位置参数
+            sid = str(args[0] or "")
+            ep_url = str(args[1] or "")
+
+        if isinstance(ids, dict):
+            pass  # 直接用
+        elif isinstance(ids, (list, tuple)):
+            if len(ids) >= 2 and not sid:
                 sid = str(ids[0] or "")
-                ep_url = str(ids[1] or "")
-            elif isinstance(ids, str) and "," in ids:
+                ep_url = ep_url or str(ids[1] or "")
+            elif ids and not ep_url and not sid:
+                ep_url = str(ids[0] or "")
+        elif isinstance(ids, str) and not ep_url and not sid:
+            if "," in ids:
                 parts = ids.split(",", 1)
                 sid = parts[0]
                 ep_url = parts[1]
+            else:
+                ep_url = ids
+        # kwargs 里的参数兜底
+        args = {}
+        if isinstance(ids, dict):
+            args = ids
+        args.update(kwargs)
+
+        if not sid:
+            ids_val = args.get("ids") or []
+            if isinstance(ids_val, (list, tuple)) and len(ids_val) >= 2:
+                sid = str(ids_val[0] or "")
+                ep_url = ep_url or str(ids_val[1] or "")
+            elif isinstance(ids_val, str) and "," in ids_val:
+                parts = ids_val.split(",", 1)
+                sid = parts[0]
+                ep_url = ep_url or parts[1]
             sid = sid or str(args.get("id") or "")
-            ep_url = ep_url or str(args.get("url") or "")
-        elif isinstance(args, (list, tuple)) and len(args) >= 2:
-            sid = str(args[0] or "")
-            ep_url = str(args[1] or "")
+        if not ep_url:
+            ep_url = str(args.get("url") or "")
 
         token_q, vid = _split_episode_token(ep_url or "")
         if not _hg_valid_episode_id(vid):
             return ""
-        # 如果没传 sid，从内存映射取
         if not sid:
             sid = _dm_series_of(vid) or ""
         if not sid or not _DM_ENABLED:
@@ -6403,18 +6461,20 @@ class Spider(_BaseSpider):
             return ""
         return _dm_to_xml(vid, items).decode("utf-8", errors="replace")
 
-    def danmu(self, args):
-        danmaku_val = self.danmaku(args)
-        return danmaku_val
+    def danmu(self, *args, **kwargs):
+        return self.danmaku(*args, **kwargs)
 
-    def dramaInfo(self, args):
-        """短剧扩展：详情补全。vod_detail.lazy=false，直接返回完整快照。"""
-        # 从 args 拿 id/series_id，然后走 detailContent 拿快照
+    def dramaInfo(self, id=None, **kwargs):
+        """短剧扩展：详情补全。支持多形态参数。"""
         sid = ""
-        if isinstance(args, dict):
+        if isinstance(id, dict):
+            args = id
             sid = str(args.get("id") or args.get("series_id") or "")
-        elif isinstance(args, (list, tuple)) and args:
-            sid = str(args[0] or "")
+        elif isinstance(id, str):
+            sid = id
+        elif isinstance(id, (list, tuple)) and id:
+            sid = str(id[0] or "")
+        sid = sid or str(kwargs.get("id") or kwargs.get("series_id") or "")
         sid = sid.replace("hg-series-v1:", "")
         if not sid:
             return {"error": "缺少影片ID"}
@@ -6422,12 +6482,10 @@ class Spider(_BaseSpider):
         lst = detail.get("list") or []
         if not lst:
             return {"error": "未找到影片"}
-        item = lst[0]
-        # 直接返回 vod_detail 快照对象
-        return item.get("vod_detail") or {}
+        return lst[0].get("vod_detail") or {}
 
-    def dramaReview(self, args):
-        """短剧扩展：剧评列表。红果暂不提供，返回空。"""
+    def dramaReview(self, id=None, **kwargs):
+        """短剧扩展：剧评列表。红果暂不提供。"""
         return {
             "list": [],
             "cursor": "",
@@ -6435,17 +6493,26 @@ class Spider(_BaseSpider):
             "total": 0,
         }
 
-    def dramaActor(self, args):
-        """短剧扩展：影人资料与参演作品。红果暂不提供，返回空。"""
-        sid = ""
-        if isinstance(args, dict):
-            sid = str(args.get("actor_id") or args.get("celebrity_id") or args.get("id") or "")
-        elif isinstance(args, (list, tuple)) and args:
-            sid = str(args[0] or "")
+    def dramaActor(self, id=None, **kwargs):
+        """短剧扩展：影人资料与参演作品。红果暂不提供。"""
+        if isinstance(id, dict):
+            args = id
+            actor_id = str(args.get("actor_id") or args.get("celebrity_id") or args.get("user_id") or "")
+            name = str(args.get("name") or "")
+        elif isinstance(id, str):
+            actor_id = id
+            name = str(kwargs.get("name") or "")
+        else:
+            actor_id = ""
+            name = str(kwargs.get("name") or "")
         return {
-            "name": "",
-            "avatar": "",
+            "name": name,
+            "avatar": str(kwargs.get("avatar") or ""),
             "intro": "",
+            "gender_text": "",
+            "tags": [],
+            "honors": [],
+            "rank_title": "",
             "works": [],
         }
 
