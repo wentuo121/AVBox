@@ -876,7 +876,8 @@ def _dm_page(vid: str, series_id: str, start_ms: int, device_id: str,
     headers.update(_dm_sign_headers(query, body, device_id, install_id))
     url = "https://%s/novel/commentapi/comment/list/%s/v1/?%s" % (_DM_HOST, vid, query)
     sess = requests.Session()
-    sess.trust_env = False
+    # 2026-12-02: 必须走系统代理才能出网（沙箱环境）
+    sess.trust_env = True
     global _DM_POST_LAST
     with _DM_POST_LOCK:
         _gap = _DM_MIN_GAP - (time.time() - _DM_POST_LAST)
@@ -894,8 +895,11 @@ def _dm_page(vid: str, series_id: str, start_ms: int, device_id: str,
             sess.close()
         except Exception:
             pass
-    if isinstance(data, Mapping) and data.get("code") not in (0, None):
-        raise HongguoPluginError("弹幕接口 code=%s %s" % (data.get("code"), data.get("message") or ""))
+    if isinstance(data, Mapping):
+        code = data.get("code", data.get("Code"))
+        msg = data.get("message", data.get("Message"))
+        if code not in (0, None):
+            raise HongguoPluginError("弹幕接口 code=%s %s" % (code, msg or ""))
     payload_data = (data or {}).get("data") if isinstance(data, Mapping) else None
     payload_data = payload_data if isinstance(payload_data, Mapping) else {}
     items = []
@@ -6341,11 +6345,8 @@ class Spider(_BaseSpider):
         try:
             sid = _dm_series_of(vid) or ""
             if sid and _DM_ENABLED:
-                # 先触发后台拉数，不阻塞返回；下次壳切集再来时已缓存
-                _dm_get(vid, sid, self.devid or "", self.install_id or "", wait=0)
-                # 立刻尝试从已有缓存输出（如果之前被 prefetch 过）
-                state = _dm_get(vid, sid, self.devid or "", self.install_id or "",
-                                wait=min(5.0, float(_DM_WAIT)))
+                # 直接阻塞等 12 秒拉完缓存（第一次请求要签名+出网+处理，不能太短）
+                state = _dm_get(vid, sid, self.devid or "", self.install_id or "", wait=12.0)
                 items = state.get("items") or []
                 if items:
                     danmaku_xml = _dm_to_xml(vid, items).decode("utf-8", errors="replace")
