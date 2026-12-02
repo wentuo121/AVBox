@@ -6025,30 +6025,51 @@ class Spider(_BaseSpider):
             play_url.append(eps_old)
 
         # --- vod_detail 详情快照（短剧协议）---
+        # 红果官网 seriesDetail 真实字段:
+        #   celebrities[{nickname, avatar, sub_title, celebrity_id}]
+        #   record_number, tags[], series_episode_info{series_status}
+        raw_tags = s.get("tags") or []
+        tags_out = []
+        for t in raw_tags:
+            if isinstance(t, dict):
+                txt = str(t.get("text") or t.get("name") or "")
+            else:
+                txt = str(t or "")
+            if txt:
+                tags_out.append({"text": txt})
+
+        stats = []
+        status = ""
+        sei = s.get("series_episode_info") or {}
+        if isinstance(sei, dict):
+            status = str(sei.get("series_status") or "")
+            if status:
+                stats.append({"label": "状态", "value": status})
+        if len(vids):
+            stats.append({"label": "集数", "value": str(len(vids))})
+
         vod_detail = {
             "title": detail_name or "",
             "cover": str(s.get("series_cover") or ""),
             "intro": content,
-            "color": "#C8342B",  # 红果品牌红
+            "color": "#C8342B",
             "score": str(s.get("rating") or s.get("score") or ""),
+            "sub_titles": [t.get("text", "") for t in tags_out if t.get("text")][:3],
             "season": ("第%s季" % _hg_cn(_no)) if _no else "",
-            "tags": [],
-            "stats": [
-                {"label": "集数", "value": str(len(vids))},
-            ],
-            "record": "",
-            # 影人列表（供短剧协议 celebrities 字段）
+            "tags": tags_out,
+            "stats": stats,
+            "record": str(s.get("record_number") or ""),
+            # 影人列表 — 红果字段: celebrity_id, nickname, avatar, sub_title(角色)
             "celebrities": [
                 {
-                    "id": str(x.get("id") or i),
+                    "id": str(x.get("celebrity_id") or x.get("id") or i),
                     "name": str(x.get("nickname") or x.get("name") or ""),
-                    "avatar": str(x.get("cover") or x.get("avatar") or ""),
-                    "role": str(x.get("role") or x.get("desc") or ""),
+                    "avatar": str(x.get("avatar") or x.get("cover") or ""),
+                    "role": str(x.get("sub_title") or x.get("role") or x.get("desc") or ""),
                 }
                 for i, x in enumerate(actors_raw)
-                if isinstance(x, dict)
+                if isinstance(x, dict) and (x.get("nickname") or x.get("name") or x.get("avatar"))
             ],
-            # 剧评预览（红果暂不提供，留空数组）
             "reviews": [],
             "review_count": 0,
             "lazy": False,
@@ -6304,25 +6325,27 @@ class Spider(_BaseSpider):
         except Exception:
             pass
 
-        # ---- 弹幕 ----
-        port_dm = 0
-        danmaku_val = ""
+        # ---- 弹幕：直接输出内联 XML（协议方式，不依赖本地 HTTP 服务器）----
+        danmaku_xml = ""
         try:
-            port_dm = _start_stream_server()
+            sid = _dm_series_of(vid) or ""
+            if sid and _DM_ENABLED:
+                # 先触发后台拉数，不阻塞返回；下次壳切集再来时已缓存
+                _dm_get(vid, sid, self.devid or "", self.install_id or "", wait=0)
+                # 立刻尝试从已有缓存输出（如果之前被 prefetch 过）
+                state = _dm_get(vid, sid, self.devid or "", self.install_id or "",
+                                wait=min(5.0, float(_DM_WAIT)))
+                items = state.get("items") or []
+                if items:
+                    danmaku_xml = _dm_to_xml(vid, items).decode("utf-8", errors="replace")
         except Exception:
-            port_dm = 0
-        if port_dm:
-            try:
-                dm = self._danmaku_payload(port_dm, vid)
-                danmaku_val = (dm.get("danmaku") or "")
-            except Exception:
-                pass
+            pass
 
         return {
             "url": cur_url,
             "quality": quality_label,
             "qualities": qualities,
-            "danmaku": danmaku_val,
+            "danmaku": danmaku_xml,
             "header": header,
         }
 
@@ -6347,14 +6370,7 @@ class Spider(_BaseSpider):
         return self.commentContent(args)
 
     def danmaku(self, args):
-        """短剧扩展：逐集弹幕 XML。
-
-        参数 args 可能是:
-          dict 形式: {'ids': [sid, ep_url], 'id': sid, 'url': ep_url}
-          或 JAR 调用: (vid, sid)
-        返回 XML 字符串或 {'danmaku': url}。
-        """
-        # 先从 dict 里取
+        """短剧扩展：逐集弹幕 XML（协议方式，直接输出 XML 字符串）。"""
         ep_url = ""
         sid = ""
         if isinstance(args, dict):
@@ -6367,24 +6383,25 @@ class Spider(_BaseSpider):
                 sid = parts[0]
                 ep_url = parts[1]
             sid = sid or str(args.get("id") or "")
-            ep_url = ep_url or str(args.get("url") or args.get("ids", "") or "")
+            ep_url = ep_url or str(args.get("url") or "")
         elif isinstance(args, (list, tuple)) and len(args) >= 2:
-            # JAR callExtension 形态
             sid = str(args[0] or "")
             ep_url = str(args[1] or "")
 
-        token_q, vid = _split_episode_token(ep_url or sid)
+        token_q, vid = _split_episode_token(ep_url or "")
         if not _hg_valid_episode_id(vid):
             return ""
-        try:
-            port = _start_stream_server()
-        except Exception:
-            port = 0
-        if not port:
+        # 如果没传 sid，从内存映射取
+        if not sid:
+            sid = _dm_series_of(vid) or ""
+        if not sid or not _DM_ENABLED:
             return ""
-        dm = self._danmaku_payload(port, vid)
-        # 如果弹幕服务还没拿到数据，内部会返回空 dict
-        return dm.get("danmaku", "")
+        state = _dm_get(vid, sid, self.devid or "", self.install_id or "",
+                        wait=min(8.0, float(_DM_WAIT)))
+        items = state.get("items") or []
+        if not items:
+            return ""
+        return _dm_to_xml(vid, items).decode("utf-8", errors="replace")
 
     def danmu(self, args):
         danmaku_val = self.danmaku(args)
