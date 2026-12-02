@@ -6361,28 +6361,126 @@ class Spider(_BaseSpider):
             "header": header,
         }
 
-    def commentContent(self, ids=None, pg=None, **kwargs):
-        """短剧扩展：逐集评论。
+    # ============================================================
+    # type=3 PY 爬虫扩展方法（协议要求通过 callExtension 调用）
+    # 协议原文: JAR/JS/PY(type=3) 的扩展方法走 callExtension(method, args)
+    #          PY 爬虫扩展方法签名: def xxx(self, args) — args 为参数 dict
+    # ------------------------------------------------------------
 
-        Spider 接口多形态兼容:
-          - dict args: commentContent({'ids': [...], 'page': 1})
-          - 位置参数:  commentContent(ids_tuple_or_str, pg_int)
-          - HTTP 通道: commentContent(ids='sid,ep_url', pg='1')
+    def callExtension(self, method, args=None):
+        """短剧扩展统一入口（协议强制要求）。
 
-        协议成功判据: list 数组 + hasMore/pageSize/pageCount/version 之一。
+        壳调 callExtension('danmaku', {'ids': [...], ...}) 来调扩展方法。
+        这里按方法名分发到 dramaInfo / dramaReview / dramaActor /
+        commentContent / danmaku / ... 等实现。
+
+        方法名兼容: 驼峰(dramaInfo) / 下划线(drama_info) / 全小写(dramainfo)
         """
-        # 统一成一个 dict
-        args = {}
-        if isinstance(ids, dict):
-            args = ids
-        elif isinstance(ids, (list, tuple)):
-            args = {"ids": list(ids), "page": pg or 1}
-        elif isinstance(ids, str):
-            # HTTP 通道: ids='sid,ep_url'
-            ids_list = ids.split(",", 1)
-            args = {"ids": ids_list, "page": int(pg or 1)}
-        args.update(kwargs)
+        try:
+            # 方法名归一: 全部转小写 + 去下划线 + 去驼峰
+            raw = str(method or "").lower().strip()
+            flat = raw.replace("_", "")
+            # 先做别名归一
+            aliases = {
+                "danmu": "danmaku",
+                "comment": "commentcontent",
+            }
+            flat = aliases.get(flat, flat)
+            # 分发表 key 也都做同样归一，确保匹配
+            dispatch_flat = {
+                "dramainfo": self.dramaInfo,
+                "dramareview": self.dramaReview,
+                "dramaactor": self.dramaActor,
+                "commentcontent": self.commentContent,
+                "danmaku": self.danmaku,
+            }
+            fn = dispatch_flat.get(flat)
+            if fn is None:
+                return {"error": "未实现"}
+            # args 可能是 dict、str（JSON 字符串）、或 None
+            if isinstance(args, str):
+                try:
+                    import json as _json
+                    args = _json.loads(args)
+                except Exception:
+                    args = {}
+            if not isinstance(args, dict):
+                args = {}
+            return fn(args)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            return {"error": "扩展方法异常"}
 
+    def dramaInfo(self, args=None):
+        """短剧扩展：详情补全（协议第23行: def dramaInfo(self, args)）。
+
+        args 参数:
+          - id / series_id: 影片 ID
+        """
+        args = args or {}
+        sid = str(args.get("id") or args.get("series_id") or "").replace("hg-series-v1:", "")
+        if not sid:
+            return {"error": "缺少影片ID"}
+        detail = self.detailContent([sid])
+        lst = detail.get("list") or []
+        if not lst:
+            return {"error": "未找到影片"}
+        return lst[0].get("vod_detail") or {}
+
+    def dramaReview(self, args=None):
+        """短剧扩展：剧评列表（协议第23行: def dramaReview(self, args)）。
+
+        args 参数:
+          - id / series_id: 影片 ID
+          - cursor: 游标
+          - count: 每页条数（默认 10）
+
+        红果暂不提供剧评接口，返回空列表。
+        """
+        args = args or {}
+        return {
+            "list": [],
+            "cursor": "",
+            "has_more": False,
+            "total": 0,
+        }
+
+    def dramaActor(self, args=None):
+        """短剧扩展：影人资料（协议第23行: def dramaActor(self, args)）。
+
+        args 参数:
+          - actor_id / celebrity_id / user_id: 影人 ID
+          - name / avatar / intro: 快照兜底值
+
+        红果暂不提供影人接口，返回快照兜底结构。
+        """
+        args = args or {}
+        return {
+            "name": str(args.get("name") or ""),
+            "avatar": str(args.get("avatar") or ""),
+            "intro": str(args.get("intro") or ""),
+            "gender_text": "",
+            "tags": [],
+            "honors": [],
+            "rank_title": "",
+            "works": [],
+        }
+
+    def commentContent(self, args=None):
+        """短剧扩展：逐集评论（协议第23行: def commentContent(self, args)）。
+
+        args 参数:
+          - ids: [影片ID, 该集播放地址] 数组
+          - page / pg: 页码，从 1 开始
+
+        协议成功判据: 返回含 list 数组 + hasMore/has_more/pageSize/
+        pageCount/pagecount/version 之一。
+
+        红果 commentapi 只提供视频弹幕，不提供剧级/集级评论，
+        返回空列表但满足成功判据，壳会静默隐藏评论入口。
+        """
+        args = args or {}
         page = int(args.get("page") or args.get("pg") or 1)
         return {
             "list": [],
@@ -6392,61 +6490,39 @@ class Spider(_BaseSpider):
             "total": 0,
         }
 
-    def comment(self, ids=None, pg=None, **kwargs):
-        """与 commentContent 等价。"""
-        return self.commentContent(ids, pg, **kwargs)
+    def comment(self, args=None):
+        """与 commentContent 等价（协议第13行壳会先试 comment 再试 commentContent）。"""
+        return self.commentContent(args)
 
-    def danmaku(self, *args, **kwargs):
-        """短剧扩展：逐集弹幕 XML（协议方式，直接输出 XML 字符串）。
+    def danmaku(self, args=None):
+        """短剧扩展：逐集弹幕（协议第23行: def danmaku(self, args)）。
 
-        多形态兼容:
-          - dict: danmaku({'ids': [sid, ep_url], 'id': sid, 'url': ep_url})
-          - 位置参数: danmaku(sid, ep_url) 或 danmaku([sid, ep_url]) 或 danmaku('sid,ep_url')
-          - 单参数 list: danmaku([sid, ep_url])
-          - HTTP kwargs: danmaku(ids='sid,ep_url', id='sid', url='ep_url')
+        args 参数:
+          - ids: [影片ID, 该集播放地址] 数组（协议第211行）
+          - id: 影片 ID（等同 ids[0]）
+          - url: 该集播放地址（等同 ids[1]）
+
+        返回: 弹幕 XML 字符串（协议第26行允许直接返回 XML 文本）。
         """
-        ep_url = ""
+        args = args or {}
+        ids_val = args.get("ids") or []
         sid = ""
-        # 统一第一个位置参数
-        ids = args[0] if len(args) >= 1 else None
-        if len(args) >= 2:
-            # danmaku(sid, ep_url) — 两个位置参数
-            sid = str(args[0] or "")
-            ep_url = str(args[1] or "")
-
-        if isinstance(ids, dict):
-            pass  # 直接用
-        elif isinstance(ids, (list, tuple)):
-            if len(ids) >= 2 and not sid:
-                sid = str(ids[0] or "")
-                ep_url = ep_url or str(ids[1] or "")
-            elif ids and not ep_url and not sid:
-                ep_url = str(ids[0] or "")
-        elif isinstance(ids, str) and not ep_url and not sid:
-            if "," in ids:
-                parts = ids.split(",", 1)
+        ep_url = ""
+        if isinstance(ids_val, (list, tuple)):
+            if len(ids_val) >= 2:
+                sid = str(ids_val[0] or "")
+                ep_url = str(ids_val[1] or "")
+            elif ids_val:
+                ep_url = str(ids_val[0] or "")
+        elif isinstance(ids_val, str):
+            if "," in ids_val:
+                parts = ids_val.split(",", 1)
                 sid = parts[0]
                 ep_url = parts[1]
             else:
-                ep_url = ids
-        # kwargs 里的参数兜底
-        args = {}
-        if isinstance(ids, dict):
-            args = ids
-        args.update(kwargs)
-
-        if not sid:
-            ids_val = args.get("ids") or []
-            if isinstance(ids_val, (list, tuple)) and len(ids_val) >= 2:
-                sid = str(ids_val[0] or "")
-                ep_url = ep_url or str(ids_val[1] or "")
-            elif isinstance(ids_val, str) and "," in ids_val:
-                parts = ids_val.split(",", 1)
-                sid = parts[0]
-                ep_url = ep_url or parts[1]
-            sid = sid or str(args.get("id") or "")
-        if not ep_url:
-            ep_url = str(args.get("url") or "")
+                ep_url = ids_val
+        sid = sid or str(args.get("id") or "")
+        ep_url = ep_url or str(args.get("url") or "")
 
         token_q, vid = _split_episode_token(ep_url or "")
         if not _hg_valid_episode_id(vid):
@@ -6462,60 +6538,9 @@ class Spider(_BaseSpider):
             return ""
         return _dm_to_xml(vid, items).decode("utf-8", errors="replace")
 
-    def danmu(self, *args, **kwargs):
-        return self.danmaku(*args, **kwargs)
-
-    def dramaInfo(self, id=None, **kwargs):
-        """短剧扩展：详情补全。支持多形态参数。"""
-        sid = ""
-        if isinstance(id, dict):
-            args = id
-            sid = str(args.get("id") or args.get("series_id") or "")
-        elif isinstance(id, str):
-            sid = id
-        elif isinstance(id, (list, tuple)) and id:
-            sid = str(id[0] or "")
-        sid = sid or str(kwargs.get("id") or kwargs.get("series_id") or "")
-        sid = sid.replace("hg-series-v1:", "")
-        if not sid:
-            return {"error": "缺少影片ID"}
-        detail = self.detailContent([sid])
-        lst = detail.get("list") or []
-        if not lst:
-            return {"error": "未找到影片"}
-        return lst[0].get("vod_detail") or {}
-
-    def dramaReview(self, id=None, **kwargs):
-        """短剧扩展：剧评列表。红果暂不提供。"""
-        return {
-            "list": [],
-            "cursor": "",
-            "has_more": False,
-            "total": 0,
-        }
-
-    def dramaActor(self, id=None, **kwargs):
-        """短剧扩展：影人资料与参演作品。红果暂不提供。"""
-        if isinstance(id, dict):
-            args = id
-            actor_id = str(args.get("actor_id") or args.get("celebrity_id") or args.get("user_id") or "")
-            name = str(args.get("name") or "")
-        elif isinstance(id, str):
-            actor_id = id
-            name = str(kwargs.get("name") or "")
-        else:
-            actor_id = ""
-            name = str(kwargs.get("name") or "")
-        return {
-            "name": name,
-            "avatar": str(kwargs.get("avatar") or ""),
-            "intro": "",
-            "gender_text": "",
-            "tags": [],
-            "honors": [],
-            "rank_title": "",
-            "works": [],
-        }
+    def danmu(self, args=None):
+        """与 danmaku 等价（协议第13行壳会先试 danmaku 再试 danmu）。"""
+        return self.danmaku(args)
 
     def proxy(self, param):
         """部分壳调用 proxy 而不是 localProxy。"""
