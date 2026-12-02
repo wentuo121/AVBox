@@ -6362,31 +6362,20 @@ class Spider(_BaseSpider):
         }
 
     # ============================================================
-    # type=3 PY 爬虫扩展方法（协议要求通过 callExtension 调用）
-    # 协议原文: JAR/JS/PY(type=3) 的扩展方法走 callExtension(method, args)
-    #          PY 爬虫扩展方法签名: def xxx(self, args) — args 为参数 dict
-    # ------------------------------------------------------------
+    # type=3 PY 爬虫扩展方法（协议要求通过 callExtension 调用，
+    # 但壳也可能直接调 Spider.commentContent(...) 等）
+    # 协议原文:
+    #   第22行 JAR 也接受 (ids, pg) 两参签名
+    #   第23行 PY 签名: def xxx(self, args) — args 为参数 dict
+    # ============================================================
 
     def callExtension(self, method, args=None):
-        """短剧扩展统一入口（协议强制要求）。
-
-        壳调 callExtension('danmaku', {'ids': [...], ...}) 来调扩展方法。
-        这里按方法名分发到 dramaInfo / dramaReview / dramaActor /
-        commentContent / danmaku / ... 等实现。
-
-        方法名兼容: 驼峰(dramaInfo) / 下划线(drama_info) / 全小写(dramainfo)
-        """
+        """短剧扩展统一入口（协议第30行强制要求 type=3 爬虫走这个）。"""
         try:
-            # 方法名归一: 全部转小写 + 去下划线 + 去驼峰
             raw = str(method or "").lower().strip()
             flat = raw.replace("_", "")
-            # 先做别名归一
-            aliases = {
-                "danmu": "danmaku",
-                "comment": "commentcontent",
-            }
+            aliases = {"danmu": "danmaku", "comment": "commentcontent"}
             flat = aliases.get(flat, flat)
-            # 分发表 key 也都做同样归一，确保匹配
             dispatch_flat = {
                 "dramainfo": self.dramaInfo,
                 "dramareview": self.dramaReview,
@@ -6397,29 +6386,37 @@ class Spider(_BaseSpider):
             fn = dispatch_flat.get(flat)
             if fn is None:
                 return {"error": "未实现"}
-            # args 可能是 dict、str（JSON 字符串）、或 None
             if isinstance(args, str):
                 try:
                     import json as _json
                     args = _json.loads(args)
                 except Exception:
                     args = {}
-            if not isinstance(args, dict):
-                args = {}
-            return fn(args)
+            return fn(args) if isinstance(args, dict) else fn()
         except Exception:
             import traceback
             traceback.print_exc()
             return {"error": "扩展方法异常"}
 
-    def dramaInfo(self, args=None):
-        """短剧扩展：详情补全（协议第23行: def dramaInfo(self, args)）。
+    def dramaInfo(self, args=None, **kwargs):
+        """短剧扩展：详情补全。
 
-        args 参数:
-          - id / series_id: 影片 ID
+        兼容所有参数形态:
+          - dramaInfo({'id': SID})              ← 协议推荐
+          - dramaInfo(SID)                      ← 壳直接调
+          - dramaInfo(id=SID)                   ← kwargs
         """
-        args = args or {}
-        sid = str(args.get("id") or args.get("series_id") or "").replace("hg-series-v1:", "")
+        # 归一化成 dict
+        _dict = {}
+        if isinstance(args, dict):
+            _dict = args
+        elif isinstance(args, str):
+            _dict = {"id": args}
+        elif isinstance(args, (list, tuple)) and args:
+            _dict = {"id": str(args[0] or "")}
+        _dict.update(kwargs)
+
+        sid = str(_dict.get("id") or _dict.get("series_id") or "").replace("hg-series-v1:", "")
         if not sid:
             return {"error": "缺少影片ID"}
         detail = self.detailContent([sid])
@@ -6428,38 +6425,28 @@ class Spider(_BaseSpider):
             return {"error": "未找到影片"}
         return lst[0].get("vod_detail") or {}
 
-    def dramaReview(self, args=None):
-        """短剧扩展：剧评列表（协议第23行: def dramaReview(self, args)）。
+    def dramaReview(self, args=None, **kwargs):
+        """短剧扩展：剧评列表（红果暂不提供剧评接口）。
 
-        args 参数:
-          - id / series_id: 影片 ID
-          - cursor: 游标
-          - count: 每页条数（默认 10）
-
-        红果暂不提供剧评接口，返回空列表。
+        兼容所有参数形态。
         """
-        args = args or {}
-        return {
-            "list": [],
-            "cursor": "",
-            "has_more": False,
-            "total": 0,
-        }
+        return {"list": [], "cursor": "", "has_more": False, "total": 0}
 
-    def dramaActor(self, args=None):
-        """短剧扩展：影人资料（协议第23行: def dramaActor(self, args)）。
+    def dramaActor(self, args=None, **kwargs):
+        """短剧扩展：影人资料（红果暂不提供影人接口）。
 
-        args 参数:
-          - actor_id / celebrity_id / user_id: 影人 ID
-          - name / avatar / intro: 快照兜底值
-
-        红果暂不提供影人接口，返回快照兜底结构。
+        兼容所有参数形态。
         """
-        args = args or {}
+        _dict = {}
+        if isinstance(args, dict):
+            _dict = args
+        elif isinstance(args, str):
+            _dict = {"celebrity_id": args}
+        _dict.update(kwargs)
         return {
-            "name": str(args.get("name") or ""),
-            "avatar": str(args.get("avatar") or ""),
-            "intro": str(args.get("intro") or ""),
+            "name": str(_dict.get("name") or ""),
+            "avatar": str(_dict.get("avatar") or ""),
+            "intro": str(_dict.get("intro") or ""),
             "gender_text": "",
             "tags": [],
             "honors": [],
@@ -6467,21 +6454,17 @@ class Spider(_BaseSpider):
             "works": [],
         }
 
-    def commentContent(self, args=None):
-        """短剧扩展：逐集评论（协议第23行: def commentContent(self, args)）。
+    def commentContent(self, *args, **kwargs):
+        """短剧扩展：逐集评论。
 
-        args 参数:
-          - ids: [影片ID, 该集播放地址] 数组
-          - page / pg: 页码，从 1 开始
-
-        协议成功判据: 返回含 list 数组 + hasMore/has_more/pageSize/
-        pageCount/pagecount/version 之一。
-
-        红果 commentapi 只提供视频弹幕，不提供剧级/集级评论，
-        返回空列表但满足成功判据，壳会静默隐藏评论入口。
+        兼容协议允许的所有参数形态:
+          - commentContent({'ids': [...], 'page': 1})
+          - commentContent([SID, EP_URL], page_num)   ← 协议第22行两参签名
+          - commentContent(f'{SID},{EP_URL}', '1')     ← HTTP 通道
+          - commentContent(ids=..., page=...)          ← kwargs
         """
-        args = args or {}
-        page = int(args.get("page") or args.get("pg") or 1)
+        _dict = self._normalize_comment_args(args, kwargs)
+        page = int(_dict.get("page") or _dict.get("pg") or 1)
         return {
             "list": [],
             "page": page,
@@ -6490,22 +6473,21 @@ class Spider(_BaseSpider):
             "total": 0,
         }
 
-    def comment(self, args=None):
-        """与 commentContent 等价（协议第13行壳会先试 comment 再试 commentContent）。"""
-        return self.commentContent(args)
+    def comment(self, *args, **kwargs):
+        return self.commentContent(*args, **kwargs)
 
-    def danmaku(self, args=None):
-        """短剧扩展：逐集弹幕（协议第23行: def danmaku(self, args)）。
+    def danmaku(self, *args, **kwargs):
+        """短剧扩展：逐集弹幕（返回内联 XML）。
 
-        args 参数:
-          - ids: [影片ID, 该集播放地址] 数组（协议第211行）
-          - id: 影片 ID（等同 ids[0]）
-          - url: 该集播放地址（等同 ids[1]）
-
-        返回: 弹幕 XML 字符串（协议第26行允许直接返回 XML 文本）。
+        兼容协议允许的所有参数形态:
+          - danmaku({'ids': [...], 'id': sid, 'url': ep_url})
+          - danmaku(SID, EP_URL)                        ← 两参: (影片ID, 播放地址)
+          - danmaku([SID, EP_URL])
+          - danmaku(f'{SID},{EP_URL}')
+          - danmaku(id=..., url=...)
         """
-        args = args or {}
-        ids_val = args.get("ids") or []
+        _dict = self._normalize_danmaku_args(args, kwargs)
+        ids_val = _dict.get("ids") or []
         sid = ""
         ep_url = ""
         if isinstance(ids_val, (list, tuple)):
@@ -6517,12 +6499,11 @@ class Spider(_BaseSpider):
         elif isinstance(ids_val, str):
             if "," in ids_val:
                 parts = ids_val.split(",", 1)
-                sid = parts[0]
-                ep_url = parts[1]
+                sid, ep_url = parts[0], parts[1]
             else:
                 ep_url = ids_val
-        sid = sid or str(args.get("id") or "")
-        ep_url = ep_url or str(args.get("url") or "")
+        sid = sid or str(_dict.get("id") or "")
+        ep_url = ep_url or str(_dict.get("url") or "")
 
         token_q, vid = _split_episode_token(ep_url or "")
         if not _hg_valid_episode_id(vid):
@@ -6538,9 +6519,59 @@ class Spider(_BaseSpider):
             return ""
         return _dm_to_xml(vid, items).decode("utf-8", errors="replace")
 
-    def danmu(self, args=None):
-        """与 danmaku 等价（协议第13行壳会先试 danmaku 再试 danmu）。"""
-        return self.danmaku(args)
+    def danmu(self, *args, **kwargs):
+        return self.danmaku(*args, **kwargs)
+
+    @staticmethod
+    def _normalize_comment_args(args, kwargs):
+        """commentContent 专用归一: 两参是 (ids, page)"""
+        result = dict(kwargs)
+        if not args: return result
+        first = args[0]
+        second = args[1] if len(args) >= 2 else None
+        if isinstance(first, dict):
+            result.update(first)
+        elif isinstance(first, (list, tuple)):
+            if len(first) >= 2:
+                result.setdefault("ids", list(first))
+            elif first:
+                result.setdefault("ids", list(first))
+            if second is not None:
+                result.setdefault("page", int(second))
+        elif isinstance(first, str):
+            if "," in first:
+                result.setdefault("ids", first.split(",", 1))
+            else:
+                result.setdefault("ids", [first, ""])
+            if second is not None:
+                result.setdefault("page", int(second))
+        return result
+
+    @staticmethod
+    def _normalize_danmaku_args(args, kwargs):
+        """danmaku 专用归一: 两参是 (sid, ep_url) — 第二个是 url 不是 page"""
+        result = dict(kwargs)
+        if not args: return result
+        first = args[0]
+        second = args[1] if len(args) >= 2 else None
+        if isinstance(first, dict):
+            result.update(first)
+        elif isinstance(first, (list, tuple)):
+            if len(first) >= 2:
+                result.setdefault("ids", list(first))
+            elif first:
+                result.setdefault("url", str(first[0] or ""))
+        elif isinstance(first, str):
+            if "," in first:
+                result.setdefault("ids", first.split(",", 1))
+            else:
+                # 单 str: 如果第二个也传了就是 (sid, ep_url) 两参形态
+                if second is not None:
+                    result.setdefault("id", first)
+                    result.setdefault("url", str(second))
+                else:
+                    result.setdefault("url", first)
+        return result
 
     def proxy(self, param):
         """部分壳调用 proxy 而不是 localProxy。"""
