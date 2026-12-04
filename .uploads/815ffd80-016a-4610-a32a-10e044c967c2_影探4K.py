@@ -17,22 +17,11 @@ except Exception:
 
 HOST = "http://cms.lyyytv.cn"
 UA = "okhttp/4.12.0"
+# 2026-12-04 扫描确认活口：网页线路 pid=13，4K 直链 pid=16（5/6/7/8 全部 code=0 死）
+CHAIN_API = "http://fys.lyyytv.cn/api/index?parsesId=16&appid=10001&videoUrl="
+PARSE_API = "http://fys.lyyytv.cn/api/index?parsesId=13&appid=10001&videoUrl="
 CMS_KEY = "wP5bvxoc3yv7FoBQENFZuAF0EUYr4LTy"
 DEC_PREFIX = "https://baidu.con/"
-# 解析接口：多域名轮询（服务商隔段时间换域名/pid，单个域名会被 WAF 封）
-# 2026-12-04 实测：网页线路 pid=13、4K 直链 pid=16 活；pid=5/6/7/8 全死
-# 域名：fys.lyyytv.cn 是主站，fys1/fys2/jx 同服务器同 IP 备援
-PARSE_APIS = (
-    "http://fys.lyyytv.cn/api/index?appid=10001&videoUrl=",
-    "http://fys1.lyyytv.cn/api/index?appid=10001&videoUrl=",
-    "http://fys2.lyyytv.cn/api/index?appid=10001&videoUrl=",
-    "http://jx.lyyytv.cn/api/index?appid=10001&videoUrl=",
-)
-PARSE_IDS = tuple(range(1, 51))      # pid 1~50 全量扫
-PARSE_TIMEOUT = 5                    # 单源短超时，坏源快速跳过
-_WAF_KWS = ("网站防火墙", "您的IP归属地不受信任", "网站安全防护", "Cloudflare", "Incident ID")
-_play_cache = {}
-_last_good = None   # (api_idx, pid) 上次成功组合
 YT4K_HOST = re.compile(r"(?:^|\.)(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyytv\.cn$", re.I)
 MEDIA_RE = re.compile(r"\.(?:mp4|m3u8|m3u|flv|mkv|ts|mov|webm|m4v|mpd)(?:[?#]|$)", re.I)
 FILTER_KEYS = [("class", "类型"), ("area", "地区"), ("lang", "语言"), ("year", "年份"),
