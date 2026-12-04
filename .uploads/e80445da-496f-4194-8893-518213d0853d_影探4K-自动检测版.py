@@ -5,12 +5,11 @@ import base64
 import json
 import os
 import re
+import socket
 import time
 import urllib.parse
-
-import requests
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
+import urllib.request
+import urllib.error
 
 try:
     from base.spider import Spider
