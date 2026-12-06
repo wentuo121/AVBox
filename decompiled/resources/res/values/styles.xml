@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="YoyoTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#fff3f5ee</item>
+    </style>
+</resources>
