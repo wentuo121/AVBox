@@ -5,7 +5,6 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -23,7 +22,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.IBinder;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
@@ -42,7 +40,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /* loaded from: classes.dex */
-public class MusicService extends Service {
+public class MusicService {
+    private Context ctx;
+
+    public MusicService(Context ctx) {
+        this.ctx = ctx.getApplicationContext();
+        instance = this;
+    }
     public static final String ACTION_FAV = "com.koreplay.music.FAV";
     public static final String ACTION_NEXT = "com.koreplay.music.NEXT";
     public static final String ACTION_PREV = "com.koreplay.music.PREV";
@@ -114,6 +118,15 @@ public class MusicService extends Service {
         int i = musicService.tailStall + 1;
         musicService.tailStall = i;
         return i;
+    }
+
+
+    // ===== Plugin 模式辅助方法 =====
+    private static synchronized void ensureInstance(Context ctx) {
+        if (instance == null) {
+            MusicService svc = new MusicService(ctx);
+            svc.init();
+        }
     }
 
     private static void pushHistory() {
@@ -221,7 +234,7 @@ public class MusicService extends Service {
             MAIN.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.1
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.applyWindow(str);
+                    instance.applyWindow(str);
                 }
             });
         }
@@ -233,7 +246,7 @@ public class MusicService extends Service {
             MAIN.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.2
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.applyLooping(z);
+                    instance.applyLooping(z);
                 }
             });
         }
@@ -263,12 +276,7 @@ public class MusicService extends Service {
         }
         curMeta = str5;
         hasTrack = true;
-        Intent intent = new Intent(context, (Class<?>) MusicService.class);
-        if (Build.VERSION.SDK_INT < 26) {
-            context.startService(intent);
-        } else {
-            context.startForegroundService(intent);
-        }
+        ensureInstance(context);
     }
 
     public static void pausePlayback() {
@@ -277,7 +285,7 @@ public class MusicService extends Service {
             MAIN.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.3
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.doPause("bridge");
+                    instance.doPause("bridge");
                 }
             });
         }
@@ -289,7 +297,7 @@ public class MusicService extends Service {
             MAIN.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.4
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.doResume();
+                    instance.doResume();
                 }
             });
         }
@@ -301,7 +309,7 @@ public class MusicService extends Service {
             MAIN.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.5
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.doSeek(i);
+                    instance.doSeek(i);
                 }
             });
         }
@@ -315,9 +323,9 @@ public class MusicService extends Service {
                 @Override // java.lang.Runnable
                 public void run() {
                     MusicService.dropHeldPage();
-                    MusicService.this.doStop();
-                    MusicService.this.stopForeground(true);
-                    MusicService.this.stopSelf();
+                    instance.doStop();
+                    // was: MusicService.this.stopForeground/stopSelf
+                    /* no-op */
                 }
             });
         }
@@ -419,31 +427,26 @@ public class MusicService extends Service {
     public void applyLooping(boolean z) {
         this.looping = z;
     }
+    public void init() {
 
-    @Override // android.app.Service
-    public void onCreate() {
-        super.onCreate();
         try {
-            logEnabled = "1".equals(getSharedPreferences("music_ui", 0).getString("logon", "0"));
+            logEnabled = "1".equals(ctx.getSharedPreferences("music_ui", 0).getString("logon", "0"));
         } catch (Exception e) {
         }
-        try {
-            FloatPlayer.init(getApplication());
-        } catch (Throwable th) {
-        }
+        // FloatPlayer.init skipped in plugin mode
         HandlerThread handlerThread = new HandlerThread("music-start");
         this.startThread = handlerThread;
         handlerThread.start();
         this.startHandler = new Handler(this.startThread.getLooper());
         instance = this;
-        NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+        NotificationManager notificationManager = (NotificationManager) ctx.ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && notificationManager != null) {
             NotificationChannel notificationChannel = new NotificationChannel(CHANNEL, "音乐播放", 2);
             notificationChannel.setDescription("音乐后台播放控制");
             notificationManager.createNotificationChannel(notificationChannel);
         }
         try {
-            MediaSession mediaSession = new MediaSession(this, "KoreplayMusic");
+            MediaSession mediaSession = new MediaSession(ctx, "KoreplayMusic");
             this.session = mediaSession;
             mediaSession.setCallback(new MediaSession.Callback() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.8
                 @Override // android.media.session.MediaSession.Callback
@@ -458,12 +461,12 @@ public class MusicService extends Service {
 
                 @Override // android.media.session.MediaSession.Callback
                 public void onSkipToNext() {
-                    MusicService.this.startService(new Intent(MusicService.this, (Class<?>) MusicService.class).setAction(MusicService.ACTION_NEXT));
+                    instance.startService(new Intent(ctx, (Class<?>) MusicService.class).setAction(MusicService.ACTION_NEXT));
                 }
 
                 @Override // android.media.session.MediaSession.Callback
                 public void onSkipToPrevious() {
-                    MusicService.this.startService(new Intent(MusicService.this, (Class<?>) MusicService.class).setAction(MusicService.ACTION_PREV));
+                    instance.startService(new Intent(ctx, (Class<?>) MusicService.class).setAction(MusicService.ACTION_PREV));
                 }
 
                 @Override // android.media.session.MediaSession.Callback
@@ -479,7 +482,7 @@ public class MusicService extends Service {
                 @Override // android.media.session.MediaSession.Callback
                 public void onCustomAction(String str, Bundle bundle) {
                     if (MusicService.ACTION_FAV.equals(str)) {
-                        MusicService.this.favFromNative();
+                        instance.favFromNative();
                     }
                 }
             }, this.ui);
@@ -489,65 +492,63 @@ public class MusicService extends Service {
         } catch (Exception e2) {
             log("session fail: " + e2.getClass().getSimpleName());
         }
-        startForeground(NOTIF_ID, buildNotification());
+        /* plugin mode: no foreground */
         Runnable runnable = new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.9
             private int beats = 0;
 
             @Override // java.lang.Runnable
             public void run() {
-                if (MusicService.this.playing) {
+                if (instance.playing) {
                     if (MusicService.sink != null) {
                         MusicService.pushState("tick");
                     }
                     try {
-                        MusicService.this.updateNotification();
+                        instance.updateNotification();
                     } catch (Exception e3) {
                     }
                     int i = this.beats + 1;
                     this.beats = i;
                     if (i % 10 == 0) {
-                        MusicService.log("pos: " + MusicService.this.posMs() + "/" + MusicService.this.durMs());
+                        MusicService.log("pos: " + instance.posMs() + "/" + instance.durMs());
                     }
-                    if (!MusicService.this.looping || !MusicService.this.playerReady || MusicService.this.completed) {
-                        MusicService.this.tailStall = 0;
-                        MusicService.this.tailLastPos = -1;
+                    if (!instance.looping || !instance.playerReady || instance.completed) {
+                        instance.tailStall = 0;
+                        instance.tailLastPos = -1;
                     } else {
-                        int posMs = MusicService.this.posMs();
-                        int durMs = MusicService.this.durMs();
+                        int posMs = instance.posMs();
+                        int durMs = instance.durMs();
                         if (durMs <= 0 || posMs <= 0 || durMs - posMs > 3000) {
-                            MusicService.this.tailStall = 0;
-                            MusicService.this.tailLastPos = -1;
-                        } else if (posMs != MusicService.this.tailLastPos) {
-                            MusicService.this.tailStall = 0;
-                            MusicService.this.tailLastPos = posMs;
+                            instance.tailStall = 0;
+                            instance.tailLastPos = -1;
+                        } else if (posMs != instance.tailLastPos) {
+                            instance.tailStall = 0;
+                            instance.tailLastPos = posMs;
                         } else if (MusicService.access$1704(MusicService.this) >= 3) {
-                            MusicService.this.tailStall = 0;
-                            MusicService.this.tailLastPos = -1;
+                            instance.tailStall = 0;
+                            instance.tailLastPos = -1;
                             MusicService.log("tail stall at " + posMs + "/" + durMs + ": forcing track end");
-                            MusicService.this.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.9.1
+                            instance.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.9.1
                                 @Override // java.lang.Runnable
                                 public void run() {
-                                    MusicService.this.handleTrackEnd();
+                                    instance.handleTrackEnd();
                                 }
                             });
                         }
                     }
                 }
-                MusicService.this.ui.postDelayed(this, 1000L);
+                instance.ui.postDelayed(this, 1000L);
             }
         };
         this.ticker = runnable;
         this.ui.postDelayed(runnable, 1000L);
     }
-
-    @Override // android.app.Service
-    public int onStartCommand(Intent intent, int i, int i2) {
+    public void handleIntent(Intent intent) {
         log("onStartCommand: " + (intent == null ? "null" : String.valueOf(intent.getAction())));
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             doStop();
-            stopForeground(true);
-            stopSelf();
-            return 2;
+            /* no-op */
+            /* no-op */
+    
         }
         if (intent != null && ACTION_TOGGLE.equals(intent.getAction())) {
             if (this.playing) {
@@ -555,19 +556,19 @@ public class MusicService extends Service {
             } else {
                 doResume();
             }
-            return 2;
+    
         }
         if (intent != null && ACTION_PREV.equals(intent.getAction())) {
             doPrev();
-            return 2;
+    
         }
         if (intent != null && ACTION_NEXT.equals(intent.getAction())) {
             doNext();
-            return 2;
+    
         }
         if (intent != null && ACTION_FAV.equals(intent.getAction())) {
             favFromNative();
-            return 2;
+    
         }
         this.advanceTrack = null;
         synchronized (this.window) {
@@ -576,11 +577,9 @@ public class MusicService extends Service {
         if (hasTrack) {
             startCurrent();
         }
-        return 2;
-    }
 
-    @Override // android.app.Service
-    public void onDestroy() {
+    }
+    public void release() {
         dropHeldPage();
         queueMeta = "";
         this.startSeq++;
@@ -608,12 +607,7 @@ public class MusicService extends Service {
         if (instance == this) {
             instance = null;
         }
-        super.onDestroy();
-    }
 
-    @Override // android.app.Service
-    public IBinder onBind(Intent intent) {
-        return null;
     }
 
     private void ensurePlayer() {
@@ -624,22 +618,22 @@ public class MusicService extends Service {
         this.mp = mediaPlayer;
         mediaPlayer.setAudioAttributes(new AudioAttributes.Builder().setUsage(1).setContentType(2).build());
         try {
-            this.mp.setWakeMode(getApplicationContext(), 1);
+            this.mp.setWakeMode(ctx, 1);
         } catch (Exception e) {
         }
         this.mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.10
             @Override // android.media.MediaPlayer.OnPreparedListener
             public void onPrepared(MediaPlayer mediaPlayer2) {
-                MusicService.this.handlePrepared();
+                instance.handlePrepared();
             }
         });
         this.mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.11
             @Override // android.media.MediaPlayer.OnCompletionListener
             public void onCompletion(MediaPlayer mediaPlayer2) {
-                MusicService.this.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.11.1
+                instance.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.11.1
                     @Override // java.lang.Runnable
                     public void run() {
-                        MusicService.this.handleTrackEnd();
+                        instance.handleTrackEnd();
                     }
                 });
             }
@@ -647,20 +641,20 @@ public class MusicService extends Service {
         this.mp.setOnErrorListener(new MediaPlayer.OnErrorListener() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.12
             @Override // android.media.MediaPlayer.OnErrorListener
             public boolean onError(final MediaPlayer mediaPlayer2, int i, int i2) {
-                MusicService.this.preparing = false;
-                MusicService.this.playing = false;
-                MusicService.this.playerReady = false;
-                MusicService.this.mpHealthy = false;
-                MusicService.log("error what=" + i + " extra=" + i2 + " preparedOnce=" + MusicService.this.preparedOnce);
-                if (MusicService.this.preparedOnce) {
-                    MusicService.this.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.12.1
+                instance.preparing = false;
+                instance.playing = false;
+                instance.playerReady = false;
+                instance.mpHealthy = false;
+                MusicService.log("error what=" + i + " extra=" + i2 + " preparedOnce=" + instance.preparedOnce);
+                if (instance.preparedOnce) {
+                    instance.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.12.1
                         @Override // java.lang.Runnable
                         public void run() {
                             try {
                                 mediaPlayer2.reset();
                             } catch (Exception e2) {
                             }
-                            MusicService.this.handleTrackEnd();
+                            instance.handleTrackEnd();
                         }
                     });
                     return true;
@@ -670,7 +664,7 @@ public class MusicService extends Service {
                 } catch (Exception e2) {
                 }
                 try {
-                    MusicService.this.updateNotification();
+                    instance.updateNotification();
                 } catch (Exception e3) {
                 }
                 try {
@@ -686,8 +680,8 @@ public class MusicService extends Service {
                 } catch (Exception e4) {
                 }
                 if (MusicService.sink == null) {
-                    MusicService.this.stopForeground(true);
-                    MusicService.this.stopSelf();
+                    // was: MusicService.this.stopForeground/stopSelf
+                    /* no-op */
                 }
                 return true;
             }
@@ -722,7 +716,7 @@ public class MusicService extends Service {
 
     private int favIcon(boolean z) {
         try {
-            int identifier = getResources().getIdentifier(z ? "kp_fav_on" : "kp_fav_off", "drawable", getPackageName());
+            int identifier = ctx.getResources().getIdentifier(z ? "kp_fav_on" : "kp_fav_off", "drawable", ctx.getPackageName());
             if (identifier != 0) {
                 return identifier;
             }
@@ -735,7 +729,7 @@ public class MusicService extends Service {
     public void favFromNative() {
         if (sink == null) {
             try {
-                getSharedPreferences("music_svc", 0).edit().putString("favPend", curMeta).apply();
+                ctx.getSharedPreferences("music_svc", 0).edit().putString("favPend", curMeta).apply();
             } catch (Exception e) {
             }
         } else {
@@ -751,7 +745,7 @@ public class MusicService extends Service {
                 @Override // java.lang.Runnable
                 public void run() {
                     try {
-                        MusicService.this.updateNotification();
+                        instance.updateNotification();
                     } catch (Exception e) {
                     }
                 }
@@ -761,7 +755,7 @@ public class MusicService extends Service {
 
     public static String consumeFavPend(Context context) {
         try {
-            SharedPreferences sharedPreferences = context.getSharedPreferences("music_svc", 0);
+            SharedPreferences sharedPreferences = context.ctx.getSharedPreferences("music_svc", 0);
             String string = sharedPreferences.getString("favPend", "");
             if (string != null && string.length() > 0) {
                 sharedPreferences.edit().remove("favPend").apply();
@@ -835,8 +829,8 @@ public class MusicService extends Service {
         }
         pushState("ended");
         if (sink == null) {
-            stopForeground(true);
-            stopSelf();
+            /* no-op */
+            /* no-op */
         }
     }
 
@@ -864,7 +858,7 @@ public class MusicService extends Service {
             handler.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.14
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.runStart(i2);
+                    instance.runStart(i2);
                 }
             });
         } else {
@@ -884,7 +878,7 @@ public class MusicService extends Service {
             this.ui.postDelayed(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.15
                 @Override // java.lang.Runnable
                 public void run() {
-                    if (i != MusicService.this.fadeGen || MusicService.this.mp != mediaPlayer || !MusicService.this.playing) {
+                    if (i != instance.fadeGen || instance.mp != mediaPlayer || !instance.playing) {
                         return;
                     }
                     try {
@@ -966,7 +960,7 @@ public class MusicService extends Service {
             new Thread(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.16
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.proxyLoop();
+                    instance.proxyLoop();
                 }
             }, "music-proxy").start();
             log("proxy up: " + this.proxyPort);
@@ -983,7 +977,7 @@ public class MusicService extends Service {
                 new Thread(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.17
                     @Override // java.lang.Runnable
                     public void run() {
-                        MusicService.this.serveProxy(accept);
+                        instance.serveProxy(accept);
                     }
                 }).start();
             } catch (Exception e) {
@@ -1345,7 +1339,7 @@ public class MusicService extends Service {
             MAIN.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.18
                 @Override // java.lang.Runnable
                 public void run() {
-                    MusicService.this.eqApplyJson(str);
+                    instance.eqApplyJson(str);
                 }
             });
         }
@@ -1357,7 +1351,7 @@ public class MusicService extends Service {
         }
         this.eqLoaded = true;
         try {
-            SharedPreferences sharedPreferences = getSharedPreferences("music_eq", 0);
+            SharedPreferences sharedPreferences = ctx.getSharedPreferences("music_eq", 0);
             this.eqEnabled = sharedPreferences.getBoolean("enabled", false);
             String string = sharedPreferences.getString("levels", "");
             if (string != null && string.length() > 0) {
@@ -1373,7 +1367,7 @@ public class MusicService extends Service {
 
     private void eqSavePrefs() {
         try {
-            SharedPreferences sharedPreferences = getSharedPreferences("music_eq", 0);
+            SharedPreferences sharedPreferences = ctx.getSharedPreferences("music_eq", 0);
             StringBuilder sb = new StringBuilder();
             if (this.eqLevels != null) {
                 for (int i = 0; i < this.eqLevels.length; i++) {
@@ -1610,7 +1604,7 @@ public class MusicService extends Service {
 
     private void requestFocus() {
         try {
-            AudioManager audioManager = (AudioManager) getSystemService("audio");
+            AudioManager audioManager = (AudioManager) ctx.ctx.getSystemService(Context.AUDIO_SERVICE);
             if (audioManager != null && Build.VERSION.SDK_INT >= 26) {
                 if (this.focusReq == null) {
                     this.focusReq = new AudioFocusRequest.Builder(1).setAudioAttributes(new AudioAttributes.Builder().setUsage(1).setContentType(2).build()).setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.19
@@ -1618,12 +1612,12 @@ public class MusicService extends Service {
                         public void onAudioFocusChange(int i) {
                             MusicService.log("focus change: " + i);
                             if (i == -1 || i == -2) {
-                                MusicService.this.focusPaused = true;
-                                MusicService.this.doPause("focus");
-                            } else if (i == 1 && MusicService.this.focusPaused) {
-                                MusicService.this.focusPaused = false;
+                                instance.focusPaused = true;
+                                instance.doPause("focus");
+                            } else if (i == 1 && instance.focusPaused) {
+                                instance.focusPaused = false;
                                 MusicService.log("focus regained -> auto resume");
-                                MusicService.this.doResume();
+                                instance.doResume();
                             }
                         }
                     }).build();
@@ -1694,22 +1688,22 @@ public class MusicService extends Service {
                     }
                 } catch (Exception e) {
                 }
-                MusicService.this.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.20.1
+                instance.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.20.1
                     @Override // java.lang.Runnable
                     public void run() {
-                        MusicService.this.coverFetching = false;
+                        instance.coverFetching = false;
                         if (bitmap != null && str.equals(MusicService.curCover)) {
-                            MusicService.this.coverBmp = bitmap;
-                            MusicService.this.coverBmpUrl = str;
+                            instance.coverBmp = bitmap;
+                            instance.coverBmpUrl = str;
                             try {
-                                MusicService.this.updateNotification();
+                                instance.updateNotification();
                                 return;
                             } catch (Exception e2) {
                                 return;
                             }
                         }
                         if (bitmap == null) {
-                            MusicService.this.coverBmpUrl = str;
+                            instance.coverBmpUrl = str;
                         }
                     }
                 });
@@ -1762,7 +1756,7 @@ public class MusicService extends Service {
     public void updateNotification() {
         maybeFetchCover();
         updateMediaState();
-        NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+        NotificationManager notificationManager = (NotificationManager) ctx.ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (notificationManager != null) {
             notificationManager.notify(NOTIF_ID, buildNotification());
         }
