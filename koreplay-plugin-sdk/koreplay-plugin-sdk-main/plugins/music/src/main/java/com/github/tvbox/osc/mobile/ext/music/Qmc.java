@@ -394,12 +394,14 @@ public final class Qmc {
         }
 
         private int skip(long j) {
-            byte[] bArr = this.key;
-            int i = this.size;
-            if ((bArr[(int) (j % i)] & 255) == 0) {
+            byte[] key = this.key;
+            int size = this.size;
+            int keyByte = key[(int) (j % size)] & 255;
+            if (keyByte == 0) {
                 return 0;
             }
-            return (int) (((long) ((this.hash / ((j + 1) * r0)) * 100.0d)) % i);
+            double result = (double) this.hash / ((j + 1) * keyByte) * 100.0;
+            return (int) (((long) result) % size);
         }
 
         private void firstInto(byte[] bArr, int i, int i2, long j, byte[] bArr2, int i3) {

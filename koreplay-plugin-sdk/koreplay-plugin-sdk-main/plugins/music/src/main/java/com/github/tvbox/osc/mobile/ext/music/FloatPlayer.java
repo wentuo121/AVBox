@@ -163,7 +163,7 @@ public class FloatPlayer {
     }
 
     /* renamed from: com.github.tvbox.osc.mobile.webhome.FloatPlayer$3, reason: invalid class name */
-    class AnonymousClass3 implements View.OnTouchListener {
+    static class AnonymousClass3 implements View.OnTouchListener {
         float downX;
         float downY;
         boolean longFired;

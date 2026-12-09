@@ -439,7 +439,7 @@ public class MusicService {
         handlerThread.start();
         this.startHandler = new Handler(this.startThread.getLooper());
         instance = this;
-        NotificationManager notificationManager = (NotificationManager) ctx.ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        NotificationManager notificationManager = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && notificationManager != null) {
             NotificationChannel notificationChannel = new NotificationChannel(CHANNEL, "音乐播放", 2);
             notificationChannel.setDescription("音乐后台播放控制");
@@ -461,12 +461,12 @@ public class MusicService {
 
                 @Override // android.media.session.MediaSession.Callback
                 public void onSkipToNext() {
-                    instance.startService(new Intent(ctx, (Class<?>) MusicService.class).setAction(MusicService.ACTION_NEXT));
+                    if (instance != null) instance.doNext();
                 }
 
                 @Override // android.media.session.MediaSession.Callback
                 public void onSkipToPrevious() {
-                    instance.startService(new Intent(ctx, (Class<?>) MusicService.class).setAction(MusicService.ACTION_PREV));
+                    if (instance != null) instance.doPrev();
                 }
 
                 @Override // android.media.session.MediaSession.Callback
@@ -755,7 +755,7 @@ public class MusicService {
 
     public static String consumeFavPend(Context context) {
         try {
-            SharedPreferences sharedPreferences = context.ctx.getSharedPreferences("music_svc", 0);
+            SharedPreferences sharedPreferences = context.getSharedPreferences("music_svc", 0);
             String string = sharedPreferences.getString("favPend", "");
             if (string != null && string.length() > 0) {
                 sharedPreferences.edit().remove("favPend").apply();
@@ -1604,7 +1604,7 @@ public class MusicService {
 
     private void requestFocus() {
         try {
-            AudioManager audioManager = (AudioManager) ctx.ctx.getSystemService(Context.AUDIO_SERVICE);
+            AudioManager audioManager = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (audioManager != null && Build.VERSION.SDK_INT >= 26) {
                 if (this.focusReq == null) {
                     this.focusReq = new AudioFocusRequest.Builder(1).setAudioAttributes(new AudioAttributes.Builder().setUsage(1).setContentType(2).build()).setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.19
@@ -1673,27 +1673,27 @@ public class MusicService {
         new Thread(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.20
             @Override // java.lang.Runnable
             public void run() {
-                final Bitmap bitmap = null;
+                final Bitmap[] bitmapArr = {null};
                 try {
                     HttpURLConnection httpURLConnection = (HttpURLConnection) new URL(str).openConnection();
                     httpURLConnection.setConnectTimeout(8000);
                     httpURLConnection.setReadTimeout(8000);
                     httpURLConnection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android)");
                     InputStream inputStream = httpURLConnection.getInputStream();
-                    bitmap = BitmapFactory.decodeStream(inputStream);
+                    bitmapArr[0] = BitmapFactory.decodeStream(inputStream);
                     inputStream.close();
-                    if (bitmap != null && (bitmap.getWidth() > 512 || bitmap.getHeight() > 512)) {
-                        float max = 512.0f / Math.max(bitmap.getWidth(), bitmap.getHeight());
-                        bitmap = Bitmap.createScaledBitmap(bitmap, Math.max(1, (int) (bitmap.getWidth() * max)), Math.max(1, (int) (bitmap.getHeight() * max)), true);
+                    if (bitmapArr[0] != null && (bitmapArr[0].getWidth() > 512 || bitmapArr[0].getHeight() > 512)) {
+                        float max = 512.0f / Math.max(bitmapArr[0].getWidth(), bitmapArr[0].getHeight());
+                        bitmapArr[0] = Bitmap.createScaledBitmap(bitmapArr[0], Math.max(1, (int) (bitmapArr[0].getWidth() * max)), Math.max(1, (int) (bitmapArr[0].getHeight() * max)), true);
                     }
                 } catch (Exception e) {
                 }
-                instance.ui.post(new Runnable() { // from class: com.github.tvbox.osc.mobile.webhome.MusicService.20.1
+                instance.ui.post(new Runnable() {
                     @Override // java.lang.Runnable
                     public void run() {
                         instance.coverFetching = false;
-                        if (bitmap != null && str.equals(MusicService.curCover)) {
-                            instance.coverBmp = bitmap;
+                        if (bitmapArr[0] != null && str.equals(MusicService.curCover)) {
+                            instance.coverBmp = bitmapArr[0];
                             instance.coverBmpUrl = str;
                             try {
                                 instance.updateNotification();
@@ -1702,7 +1702,7 @@ public class MusicService {
                                 return;
                             }
                         }
-                        if (bitmap == null) {
+                        if (bitmapArr[0] == null) {
                             instance.coverBmpUrl = str;
                         }
                     }
@@ -1713,25 +1713,25 @@ public class MusicService {
 
     private Notification buildNotification() {
         Notification.Builder builder;
-        Intent intent = new Intent(this, (Class<?>) MusicActivity.class);
+        Intent intent = new Intent(Intent.ACTION_MAIN); intent.addCategory(Intent.CATEGORY_LAUNCHER); intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.addFlags(805306368);
-        PendingIntent activity = PendingIntent.getActivity(this, 0, intent, 201326592);
-        Intent intent2 = new Intent(this, (Class<?>) MusicService.class);
+        PendingIntent activity = PendingIntent.getActivity(ctx, 0, intent, 201326592);
+        Intent intent2 = new Intent(ctx, MusicService.class);
         intent2.setAction(ACTION_TOGGLE);
-        PendingIntent service = PendingIntent.getService(this, 1, intent2, 201326592);
-        Intent intent3 = new Intent(this, (Class<?>) MusicService.class);
+        PendingIntent service = PendingIntent.getService(ctx, 1, intent2, 201326592);
+        Intent intent3 = new Intent(ctx, MusicService.class);
         intent3.setAction(ACTION_PREV);
-        PendingIntent service2 = PendingIntent.getService(this, 3, intent3, 201326592);
-        Intent intent4 = new Intent(this, (Class<?>) MusicService.class);
+        PendingIntent service2 = PendingIntent.getService(ctx, 3, intent3, 201326592);
+        Intent intent4 = new Intent(ctx, MusicService.class);
         intent4.setAction(ACTION_NEXT);
-        PendingIntent service3 = PendingIntent.getService(this, 4, intent4, 201326592);
-        Intent intent5 = new Intent(this, (Class<?>) MusicService.class);
+        PendingIntent service3 = PendingIntent.getService(ctx, 4, intent4, 201326592);
+        Intent intent5 = new Intent(ctx, MusicService.class);
         intent5.setAction(ACTION_FAV);
-        PendingIntent service4 = PendingIntent.getService(this, 6, intent5, 201326592);
+        PendingIntent service4 = PendingIntent.getService(ctx, 6, intent5, 201326592);
         if (Build.VERSION.SDK_INT >= 26) {
-            builder = new Notification.Builder(this, CHANNEL);
+            builder = new Notification.Builder(ctx, CHANNEL);
         } else {
-            builder = new Notification.Builder(this);
+            builder = new Notification.Builder(ctx);
         }
         Notification.Builder contentText = builder.setContentTitle(curTitle.length() > 0 ? curTitle : "音乐").setContentText(curSinger);
         boolean z = this.playing;
@@ -1756,7 +1756,7 @@ public class MusicService {
     public void updateNotification() {
         maybeFetchCover();
         updateMediaState();
-        NotificationManager notificationManager = (NotificationManager) ctx.ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        NotificationManager notificationManager = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (notificationManager != null) {
             notificationManager.notify(NOTIF_ID, buildNotification());
         }

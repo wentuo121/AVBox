@@ -1,8 +1,8 @@
 package com.github.tvbox.osc.mobile.ext.music
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.github.tvbox.osc.mobile.extension.ExtensionPage
@@ -22,8 +22,8 @@ class PluginEntry : MobileExtension {
             NavTab(
                 id = "music.tab.player",
                 label = "音乐",
-                icon = Icons.Outlined.MusicNote,
-                activeIcon = Icons.Filled.MusicNote,
+                icon = Icons.Outlined.PlayArrow,
+                activeIcon = Icons.Filled.PlayArrow,
                 order = 70,
                 visible = { true },
                 content = { bottomPadding -> MusicScreen(bottomPadding) }
@@ -36,7 +36,7 @@ class PluginEntry : MobileExtension {
                 id = "music.settings.entry",
                 group = "其他",
                 title = "YOYO 音乐",
-                icon = Icons.Outlined.MusicNote,
+                icon = Icons.Outlined.PlayArrow,
                 iconColor = Color(0xFF4CD41F),
                 order = 30,
                 value = {
