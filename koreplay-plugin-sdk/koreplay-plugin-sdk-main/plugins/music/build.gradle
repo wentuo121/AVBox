@@ -1,0 +1,34 @@
+// 前端资源加载：从 classpath resources 读取（由 module.gradle 的 d8 打包）
+// 资源文件放在 src/main/assets/music/，Gradle 任务将它们复制到 src/main/resources/music/
+
+import java.util.zip.GZIPOutputStream
+
+tasks.register('copyMusicAssets') {
+    def srcDir = layout.projectDirectory.dir('src/main/assets/music')
+    def dstDir = layout.projectDirectory.dir('src/main/resources/music')
+    inputs.dir srcDir
+    outputs.dir dstDir
+    doLast {
+        dstDir.asFile.mkdirs()
+        // 把所有前端资源复制到 resources/music/
+        srcDir.asFile.eachFile { f ->
+            if (f.isFile()) {
+                copy {
+                    from f
+                    into dstDir.asFile
+                }
+            }
+        }
+        println "Music assets copied: ${dstDir.asFile.listFiles()?.length ?: 0} files"
+    }
+}
+
+// 确保 compile 任务之前资源已就位
+tasks.named('processResources') {
+    dependsOn 'copyMusicAssets'
+}
+
+// 额外运行时依赖（这些宿主 APK 自带，但 compileOnly 让 DEX 校验知道符号存在）
+dependencies {
+    // WebView 相关都来自 Android platform，不需要额外依赖
+}

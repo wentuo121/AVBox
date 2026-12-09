@@ -1,0 +1,41 @@
+Manifest-Version: 1.0
+
+Name: AndroidManifest.xml
+SHA-256-Digest: DaPLsQQlOyxwsNuTr4fcFnMdy1RC9+IliBWzCSBHaac=
+
+Name: assets/music/crypto-js.min.js
+SHA-256-Digest: dppVXeVTurw1ozOPNE3XqhYmDJPOosfbKQcHyQSE58w=
+
+Name: assets/music/he.js
+SHA-256-Digest: dsVU1bv9Ay/mIFlQdqUKvqUSS5y9Tp/+aslKT4Va7Os=
+
+Name: assets/music/index.html.enc
+SHA-256-Digest: sen9pJKzGATZ7KdflMdzLw6v8r7MQye+0+a2ewWA7SQ=
+
+Name: assets/music/mf-axios.js
+SHA-256-Digest: cCnFNYqVw8cDbTiIRwgC66mfbirs5jW1RPjnIQzyNMI=
+
+Name: assets/music/pako.min.js
+SHA-256-Digest: +iJsjh41VpkyYOalwf6U4iXaWbNBigaBH9xR0wj4u0M=
+
+Name: assets/music/sdk.js.enc
+SHA-256-Digest: lfJkSamVjZoGkAe2ahaQ/aKG284ppMhNyY87RbxN5wY=
+
+Name: classes.dex
+SHA-256-Digest: Sm6A5dqZ+aCIAK7xq44HQ1D+oUl7hiMgumrUKSTtFiU=
+
+Name: res/drawable/kp_fav_off.xml
+SHA-256-Digest: +cUqFqo/VYw8nypX6Y1gnb9L/MV9MTfx9TRjIZ8oztQ=
+
+Name: res/drawable/kp_fav_on.xml
+SHA-256-Digest: sxQD3nrebNZRyec7xq0M708nmhMA/ofFxdQZdiuxutw=
+
+Name: res/mipmap-xxxhdpi/ic_launcher.png
+SHA-256-Digest: M0eC7TSg52BrIN9KDI6B1Y8LEgvDtvtcGVm7Qis18oY=
+
+Name: res/mipmap-xxxhdpi/ic_launcher_round.png
+SHA-256-Digest: /PJvYp10e7Fz4bxwEfs40N0BTCkw5UHg1V6HfGvY5/g=
+
+Name: resources.arsc
+SHA-256-Digest: OSaHiDFdiGvka5o5CR0mZYlfOkVORa0f/gXE87ZQ40E=
+

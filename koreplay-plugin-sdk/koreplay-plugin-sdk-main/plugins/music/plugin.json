@@ -1,0 +1,9 @@
+{
+  "pluginId": "music",
+  "pluginVersion": "1.0.0",
+  "title": "YOYO 音乐",
+  "description": "集成 Web 音乐播放器，支持在线搜索、播放、下载本地音乐和 QMC 解密",
+  "requires": ["ui"],
+  "capabilities": [],
+  "abis": ["arm64-v8a", "armeabi-v7a"]
+}
