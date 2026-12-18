@@ -711,10 +711,13 @@ class Spider(BaseSpider):
                 self._get(route, timeout=timeout, tries=1))
             return real, hdr, pid
 
-        # 2026-12-18 回归退回：候选地址验流（Range 预请求）真机把原本能播
-        # 的 YD 也弄坏了（预请求可能消耗一次性签名链/拖过播放器超时），
-        # 已退回验流前的状态：并行抢答，哪个先回真实地址立刻用哪个。
-        # BD/123 问题保持原样，不再用伤 YD 的办法。
+        # 2026-12-18 回归：4K 直链换链出来的云盘 URL（hydownload.pan.wo.cn/
+        # cmecloud.cn）是一次性签名链——额外 HEAD/GET 验流会消耗签名，
+        # 真机第二次请求直接 518/403 导致播放器黑屏。之前加过 HEAD 预检，
+        # 结果 BD/YD 两条都被验死退回去了，真机播不了。
+        # 所以回到"并行抢答 + 只过滤原域名没换链的"——不额外碰最终 URL，
+        # 让签名链原样交给播放器。移动云 403 是 fys 换链本身出了死链接，
+        # 多物理链并行抢答保证总有一条能通（联通云盘/其他 CDN）。
         try:
             from concurrent.futures import ThreadPoolExecutor, as_completed
             with ThreadPoolExecutor(max_workers=min(24, len(routes))) as ex:
